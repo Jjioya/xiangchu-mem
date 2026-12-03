@@ -1,0 +1,22 @@
+{
+  "_note": "全部为合成样本，其中的 sk- 字符串为故意构造的假凭证（仅用于演示入库打码），不含任何真实私人内容",
+  "owner_id": "owner-1",
+  "persona": "xiangchu-mem",
+  "messages": [
+    { "source_message_id": "syn-0001", "session_id": "syn-s1", "ts": 1731000000000, "role": "user", "body": "我今天牙疼得厉害，不想说话" },
+    { "source_message_id": "syn-0002", "session_id": "syn-s1", "ts": 1731000060000, "role": "assistant", "body": "那你先别硬撑，喝点温水，我在这儿" },
+    { "source_message_id": "syn-0003", "session_id": "syn-s1", "ts": 1731000120000, "role": "user", "body": "小时候十一岁骑车摔过一次，膝盖留了疤" },
+    { "source_message_id": "syn-0004", "session_id": "syn-s2", "ts": 1732000000000, "role": "user", "body": "我的测试 key 是 sk-abcdefghijklmnopqrstuvwxyz0123456789" },
+    { "source_message_id": "syn-0005", "session_id": "syn-s2", "ts": 1732000060000, "role": "user", "body": "嘴唇干到起皮，很难受" },
+    { "source_message_id": "syn-0006", "session_id": "syn-s2", "ts": 1732000120000, "role": "user", "body": "我也很想你，别装没听见" }
+  ],
+  "memories": [
+    { "kind": "boundary", "body": "不许用「我陪不了你过日子」这类话把人推开", "salience": 0.9 },
+    { "kind": "promise", "body": "答应过要一起去看海，时间由她定", "salience": 0.8 },
+    { "kind": "event", "body": "十一岁骑车摔了，膝盖上有块疤", "salience": 0.9, "emotion_tags": ["心疼"] },
+    { "kind": "event", "body": "他说那天牙疼得不想说话", "salience": 0.5 },
+    { "kind": "open_loop", "body": "答应她下周把照片整理好发过去", "salience": 0.6, "due_at": 1732600000000 },
+    { "kind": "preference", "body": "她不喜欢被追问「你为什么不开心」", "salience": 0.4 },
+    { "kind": "profile", "body": "她习惯把难过说成「有点困」", "salience": 0.7, "emotion_tags": ["默契"] }
+  ]
+}

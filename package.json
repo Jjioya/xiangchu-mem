@@ -1,0 +1,18 @@
+{
+  "name": "xiangchu-mem",
+  "version": "0.1.0",
+  "license": "AGPL-3.0",
+  "type": "module",
+  "description": "面向单人长期相处的本地 AI 记忆内核（Node 内置 SQLite，零第三方依赖）",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "test": "node test/all.mjs",
+    "test:b": "node test/run.mjs",
+    "test:b1": "node test/phase-b1.mjs",
+    "test:c": "node test/phase-c.mjs",
+    "verify": "node tools/verify.mjs",
+    "seed": "node tools/seed.mjs",
+    "demo": "node tools/demo.mjs",
+    "example": "node examples/minimal-loop.mjs"
+  }
+}

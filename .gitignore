@@ -1,0 +1,15 @@
+node_modules/
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.lock
+*.db.lock-journal
+*.prepatch*
+.env
+*.token
+*.log
+run/
+.DS_Store
+Thumbs.db
