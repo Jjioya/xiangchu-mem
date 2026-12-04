@@ -15,10 +15,13 @@ const suites = [
 ];
 
 let failed = 0;
+let passed = 0;
 for (const [label, file] of suites) {
   const t0 = Date.now();
   try {
     const out = execFileSync(process.execPath, [join(HERE, file)], { encoding: 'utf8' });
+    const counts = [...out.matchAll(/(\d+)\s*通过/g)];
+    if (counts.length) passed += Number(counts.at(-1)[1]);
     const line = out.trim().split('\n').filter((l) => l.includes('结果')).pop() ?? '';
     console.log(`✓ ${label}  ${line.replace(/^=+\s*|\s*=+$/g, '')}  (${Date.now() - t0} ms)`);
   } catch (e) {
@@ -27,5 +30,7 @@ for (const [label, file] of suites) {
     console.log((e.stdout ?? '').split('\n').filter((l) => l.includes('✗') || l.includes('FAIL')).join('\n'));
   }
 }
-console.log(failed ? `\n总计：${suites.length - failed}/${suites.length} 套通过` : `\n总计：${suites.length}/${suites.length} 套全绿`);
+console.log(failed
+  ? `\n总计：${suites.length - failed}/${suites.length} 套通过 · ${passed} 条断言通过`
+  : `\n总计：${suites.length}/${suites.length} 套全绿 · ${passed} 条断言通过`);
 process.exit(failed ? 1 : 0);

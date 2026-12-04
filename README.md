@@ -6,7 +6,7 @@
 
 ## 30 秒跑通
 
-需要 **Node.js 24+**，不用 `npm install`，没有 `node_modules`。把下面 31 行存成仓库根目录的 `quickstart.mjs`，然后：
+需要 **Node.js 24+**，不用 `npm install`，没有 `node_modules`。把下面 46 行存成仓库根目录的 `quickstart.mjs`，然后：
 
 ```bash
 git clone https://github.com/Jjioya/xiangchu-mem && cd xiangchu-mem
@@ -14,36 +14,51 @@ node quickstart.mjs
 ```
 
 ```js
-// quickstart.mjs —— 放在仓库根目录，node quickstart.mjs（Node 24+，无需安装依赖）
+// quickstart.mjs —— 放在仓库根目录，node quickstart.mjs（Node 24+，无需依赖）
 import { openDb } from './src/db.mjs';
 import { saveMemory } from './src/store.mjs';
 import { createMemoryPlugin } from './src/adapter.mjs';
 
 const db = openDb(':memory:');
 const ctx = { role: 'admin', allowedNamespaces: ['personal'],
-              grantedFields: ['kind', 'tier', 'body', 'salience'] };
+  grantedFields: ['kind', 'tier', 'body', 'salience'] };
 const session = { ...ctx, session_id: 's1' };
 
 // 1. 三类时效：边界不衰减 / 偏好慢衰减 / 旧事自然淡出
-saveMemory(db, { kind: 'boundary', tier: 'core', body: '别用「我陪不了你」这种话推开人', salience: 0.9 }, ctx);
-saveMemory(db, { kind: 'preference', body: '她不吃香菜', salience: 0.7 }, ctx);
-saveMemory(db, { kind: 'event', body: '十一岁骑车摔过，膝盖留了疤', salience: 0.9 }, ctx, Date.now() - 30 * 86400_000);
+saveMemory(db, {
+  kind: 'boundary', tier: 'core', salience: 0.9,
+  body: '别用「我陪不了你」这种话推开人',
+}, ctx);
+saveMemory(db, {
+  kind: 'preference', salience: 0.7,
+  body: '她不吃香菜',
+}, ctx);
+saveMemory(db, {
+  kind: 'event', salience: 0.9,
+  body: '十一岁骑车摔过，膝盖留了疤',
+}, ctx, Date.now() - 30 * 86400_000);
 const mem = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
 
 // 2. 召回只给候选；真拼进 prompt 的才记账，没塞进去的不算“想起过”
 const hit = mem.recall(ctx, { q: '膝盖', budget: 'chat' });
-mem.ackContext(ctx, { exposure_id: hit.exposure_id, includedIds: hit.items.map((i) => i.id) });
+mem.ackContext(ctx, { exposure_id: hit.exposure_id,
+  includedIds: hit.items.map((i) => i.id) });
 console.log('召回:', hit.items.map((i) => `[${i.kind}] ${i.body}`).join(' | '));
 
 // 3. 翻抽屉 + 回执：想到了没说 → considered，连续三次才自动降权
 const drawer = mem.tools.drawer_open(session, { kind: 'event', limit: 1 });
-const receipt = mem.tools.drawer_flash(ctx, { exposure_id: drawer.items[0].exposure_id, outcome: 'considered' });
+const receipt = mem.tools.drawer_flash(ctx, {
+  exposure_id: drawer.items[0].exposure_id,
+  outcome: 'considered',
+});
 console.log('回执:', JSON.stringify(receipt));
 
 // 4. 入库即打码；找不到就返回空，不硬凑
-mem.onMessage(session, { role: 'user', ts: Date.now(), body: '今天膝盖又隐隐作痛。我的测试 token = abcdefgh12345678' });
-console.log('原文搜「膝盖」:', mem.tools.archive_search(ctx, { q: '膝盖' }).rows.length, '条');
-console.log('原文搜「abcdefgh」:', mem.tools.archive_search(ctx, { q: 'abcdefgh' }).rows.length, '条（已打码）');
+mem.onMessage(session, { role: 'user', ts: Date.now(),
+  body: '今天膝盖又隐隐作痛。我的测试 token = abcdefgh12345678' });
+const found = (q) => mem.tools.archive_search(ctx, { q }).rows.length;
+console.log('原文搜「膝盖」:', found('膝盖'), '条');
+console.log('原文搜「abcdefgh」:', found('abcdefgh'), '条（已打码）');
 db.close();
 ```
 
@@ -100,7 +115,7 @@ db.close();
 克隆后直接运行以下三条命令（已在 Windows + Node.js `v24.16.0` 与 Debian Linux + Node.js `v24.22.2` 实测通过，macOS 等其他平台暂未单独验证，欢迎提 Issue 反馈）：
 
 ```bash
-# 1. 跑全量测试套件（7 套测试，143 条断言）
+# 1. 跑全量测试套件（7 套测试，143 条断言，脚本末尾会打印总数）
 node test/all.mjs
 
 # 2. 用合成样本建库并跑一次完整演示（原文检索 / 凭据打码 / 翻抽屉 / 三格回执）
@@ -198,18 +213,28 @@ db.close();
   [user] 我今天牙疼得厉害，不想说话  (session=syn-s1)
   按会话收拢: [{"session":"syn-s1","n":1}]
 
+== 2. 膝盖 ==
+  小时候十一岁骑车摔过一次，膝盖留了疤
+
 == 3. 打码检查：搜原 key 片段应当搜不到 ==
   搜「abcdefgh」: 0 条（应为 0）
   搜「测试」: 1 条（应为 1）
 
 == 4. 翻抽屉（C 形态） ==
-  #3 [event] 十一岁骑车摔了，膝盖上有块疤  exposure=744bbc84…
+  #3 [event] 十一岁骑车摔了，膝盖上有块疤  exposure=2054223a…
+  #4 [event] 他说那天牙疼得不想说话  exposure=a8d807b0…
   语境: 背景（她自己在翻旧账，不是系统提醒）：这些是旧事，只有她自然想提时才提，不要求她回应。
 
 == 5. 回执：只想了没说（considered） ==
    {"applied":true,"item":3,"salience":0.9,"considered_streak":1,"notified":false}
   重复回执: {"applied":false,"reason":"ALREADY_CONSUMED","item":3}
+
+== 6. 自唤醒（默认关 / 每日上限 1） ==
+  wake_enabled = false  daily_cap = 1
+   {"items":[],"skipped":"DISABLED"}
 ```
+
+> 上面除 `exposure=` 后面那两段 id 外，其余行每次运行都一致；`exposure` 是一次性凭证，每次随机签发，本来就不该固定。
 
 ---
 
