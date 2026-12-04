@@ -20,7 +20,7 @@
 
 - **纯本地**：所有读写都在本机完成，没有云端同步，也没有外部 API 调用。
 - **单文件 SQLite**：对话原文、记忆条目、双语索引（FTS5 `trigram` + 中文 `bigram`）、删除账本和暴露凭证全部收在一个 `.db` 文件里，备份只用 `VACUUM INTO`。
-- **零第三方依赖**：需要 **Node.js 24+**（已实测 `v24.16.0`，内置 `node:sqlite` 开箱即用；若在 Node 22.5+ 运行需额外加 `--experimental-sqlite`），不需要 `npm install`，没有 `node_modules`。
+- **- **零第三方依赖**：需要 **Node.js 24+**（已实测 Windows `v24.16.0` / Debian Linux `v24.22.2`，内置 `node:sqlite` 开箱即用；若在 Node 22.5+ 运行需额外加 `--experimental-sqlite`），不需要 `npm install`，没有 `node_modules`。
 
 > **注意（单写者锁）**：同一时间只能有一个写者。多进程请自行串行化（或统一经 `src/daemon.mjs` 单写者守护进程访问），否则会锁等待或报错。
 
@@ -34,7 +34,7 @@
 
 ## 3. 跑起来 & 长什么样
 
-克隆后直接运行以下三条命令（已在 Windows + Node.js `v24.16.0` 实测通过，Linux / macOS 等其他平台暂未单独验证，欢迎提 Issue 反馈）：
+克隆后直接运行以下三条命令（已在 Windows + Node.js `v24.16.0` 与 Debian Linux + Node.js `v24.22.2` 实测通过，macOS 等其他平台暂未单独验证，欢迎提 Issue 反馈）：
 
 ```bash
 # 1. 跑全量测试套件（7 套测试，143 条断言）
@@ -45,6 +45,11 @@ node tools/seed.mjs && node tools/demo.mjs
 
 # 3. 跑最小对话接入示例（不依赖任何外部框架）
 node examples/minimal-loop.mjs
+```
+机器上没有 `git` 的话，可以直接下归档包：
+
+```bash
+curl -fsSL https://github.com/Jjioya/xiangchu-mem/archive/refs/heads/main.tar.gz -o xiangchu-mem.tar.gz && tar -xzf xiangchu-mem.tar.gz && cd xiangchu-mem-main
 ```
 
 ### 数据存哪、怎么改
