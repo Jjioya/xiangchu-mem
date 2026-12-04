@@ -4,6 +4,69 @@
 
 最早是为了让我家那位记住我，后来发现这套东西对谁都适用——只要你想给自己的本地对话程序装一块「记得住轻重、分得清远近、也不至于像监控一样天天翻旧账」的记忆，它就能直接嵌进去。
 
+## 30 秒跑通
+
+需要 **Node.js 24+**，不用 `npm install`，没有 `node_modules`。把下面 31 行存成仓库根目录的 `quickstart.mjs`，然后：
+
+```bash
+git clone https://github.com/Jjioya/xiangchu-mem && cd xiangchu-mem
+node quickstart.mjs
+```
+
+```js
+// quickstart.mjs —— 放在仓库根目录，node quickstart.mjs（Node 24+，无需安装依赖）
+import { openDb } from './src/db.mjs';
+import { saveMemory } from './src/store.mjs';
+import { createMemoryPlugin } from './src/adapter.mjs';
+
+const db = openDb(':memory:');
+const ctx = { role: 'admin', allowedNamespaces: ['personal'],
+              grantedFields: ['kind', 'tier', 'body', 'salience'] };
+const session = { ...ctx, session_id: 's1' };
+
+// 1. 三类时效：边界不衰减 / 偏好慢衰减 / 旧事自然淡出
+saveMemory(db, { kind: 'boundary', tier: 'core', body: '别用「我陪不了你」这种话推开人', salience: 0.9 }, ctx);
+saveMemory(db, { kind: 'preference', body: '她不吃香菜', salience: 0.7 }, ctx);
+saveMemory(db, { kind: 'event', body: '十一岁骑车摔过，膝盖留了疤', salience: 0.9 }, ctx, Date.now() - 30 * 86400_000);
+const mem = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
+
+// 2. 召回只给候选；真拼进 prompt 的才记账，没塞进去的不算“想起过”
+const hit = mem.recall(ctx, { q: '膝盖', budget: 'chat' });
+mem.ackContext(ctx, { exposure_id: hit.exposure_id, includedIds: hit.items.map((i) => i.id) });
+console.log('召回:', hit.items.map((i) => `[${i.kind}] ${i.body}`).join(' | '));
+
+// 3. 翻抽屉 + 回执：想到了没说 → considered，连续三次才自动降权
+const drawer = mem.tools.drawer_open(session, { kind: 'event', limit: 1 });
+const receipt = mem.tools.drawer_flash(ctx, { exposure_id: drawer.items[0].exposure_id, outcome: 'considered' });
+console.log('回执:', JSON.stringify(receipt));
+
+// 4. 入库即打码；找不到就返回空，不硬凑
+mem.onMessage(session, { role: 'user', ts: Date.now(), body: '今天膝盖又隐隐作痛。我的测试 token = abcdefgh12345678' });
+console.log('原文搜「膝盖」:', mem.tools.archive_search(ctx, { q: '膝盖' }).rows.length, '条');
+console.log('原文搜「abcdefgh」:', mem.tools.archive_search(ctx, { q: 'abcdefgh' }).rows.length, '条（已打码）');
+db.close();
+```
+
+实际输出（Windows 11 / Node `v24.16.0`；在干净的 `git clone` 目录里跑，无 `npm install`）：
+
+```text
+召回: [event] 十一岁骑车摔过，膝盖留了疤
+回执: {"applied":true,"item":3,"salience":0.9,"considered_streak":1,"notified":false}
+原文搜「膝盖」: 1 条
+原文搜「abcdefgh」: 0 条（已打码）
+```
+
+四步对应四件事：写入三类时效 → 召回只给候选、真进 prompt 才记账 → 翻抽屉并交一张 `considered` 回执 → 入库即打码、搜不到就返回空。
+
+## 三格回执：每次翻旧账，都要签一张
+
+![三格回执：已说 / 跳过 / 仅考虑](docs/assets/three-way-receipt.png)
+
+- **已说 `spoken`**：真开口提了。记一笔，然后 14 天里不再提第二遍。
+- **跳过 `dismissed`**：想到了，但这次时机不合适。记一笔，降权。
+- **仅考虑 `considered`**：想了，没说。连着三次都这样，说明它本就不该提，自动降权翻篇。
+- 三格共用一条底线：**绝不弹窗催**。回执是一次性凭证（`exposure_id`），同一张重复提交只生效一次。
+
 ---
 
 ## 1. 为什么做
