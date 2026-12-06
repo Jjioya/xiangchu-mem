@@ -16,9 +16,10 @@ function ok(id, name, cond, extra) {
   else { fails.push(`${id} ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`); console.log(`  ✗ ${id} ${name}`, extra ?? ''); }
 }
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 39000 + Math.floor(Math.random() * 900);
+let tokSeq = 0;
+const boundPort = (boot) => Number(String(boot?.bound ?? '').split(':').pop());
 
-function call(method, params = {}, ctx = {}, port = PORT, auth = TOKEN) {
+function call(method, params = {}, ctx = {}, port, auth = TOKEN) {
   return new Promise((resolve, reject) => {
     const s = connect(port, '127.0.0.1');
     let buf = '';
@@ -29,7 +30,7 @@ function call(method, params = {}, ctx = {}, port = PORT, auth = TOKEN) {
   });
 }
 
-function startDaemon(args, port, tokenFile = join(tmpdir(), `zx-tok-${port}`)) {
+function startDaemon(args, tokenFile = join(tmpdir(), `zx-tok-${process.pid}-${++tokSeq}`)) {
   const p = spawn(process.execPath, [join(ROOT, 'src', 'daemon.mjs'), ...args, '--token-file', tokenFile], { stdio: ['ignore', 'pipe', 'pipe'] });
   const ready = new Promise((resolve, reject) => {
     let out = '';
@@ -55,35 +56,36 @@ console.log('[E] 守护进程');
   mkdirSync(diary, { recursive: true });
   writeFileSync(join(diary, '2026-11.md'), '# 日记\n他说今天下雨。\n');
 
-  const { p, ready } = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${PORT}`, '--diary', diary, '--mode', 'read_only']);
+  const { p, ready } = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0', '--diary', diary, '--mode', 'read_only']);
   const boot = await ready;
+  const port = boundPort(boot);
 
   ok('E01', '守护进程起来后进入 read_only，并在启动输出里说明 socket/库/日记目录',
-    boot.ok === true && boot.mode === 'read_only' && boot.db === dbPath && boot.diary === diary,
+    boot.ok === true && boot.mode === 'read_only' && boot.db === dbPath && boot.diary === diary && port > 0,
     boot);
 
-  const st = await call('status');
+  const st = await call('status', {}, {}, port);
   ok('E02', 'status() 经 socket 可读，mode=read_only、patch=5、verify=true',
     st.ok && st.result.mode === 'read_only' && st.result.schema_patch === '5' && st.result.verify === true,
     st.result);
 
-  const denied = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'operator', role: 'admin' });
-  const hers = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'xiangchu-mem', role: 'chat' });
+  const denied = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'operator', role: 'admin' }, port);
+  const hers = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'xiangchu-mem', role: 'chat' }, port);
   ok('E03', '日记检索只有本人实例能过；管理员经 socket 调也是 FORBIDDEN',
     denied.ok === false && denied.error.code === 'FORBIDDEN'
     && hers.ok === true && hers.result.hits.length === 1,
     { denied: denied.error?.code, hits: hers.result?.hits?.length });
 
-  const blocked = await call('onMessage', { source_message_id: 'x', session_id: 's', ts: 1_700_000_000_000, role: 'user', body: '只读测试' }, { role: 'admin' });
+  const blocked = await call('onMessage', { source_message_id: 'x', session_id: 's', ts: 1_700_000_000_000, role: 'user', body: '只读测试' }, { role: 'admin' }, port);
   ok('E04', 'read_only 下 onMessage 不写库（skipped=READ_ONLY）',
     blocked.ok === true && blocked.result.skipped === 'READ_ONLY', blocked.result);
 
   // 本地凭证：socket 可达 ≠ 可信；请求体自报 ctx.actor 不再够用
-  const noAuth = await call('status', {}, {}, PORT, null);
+  const noAuth = await call('status', {}, {}, port, null);
   ok('E09', '不带本地凭证的请求一律 UNAUTHORIZED（不能靠自报 actor 冒充本人实例）',
     noAuth.ok === false && noAuth.error.code === 'UNAUTHORIZED', noAuth.error);
 
-  const badAuth = await call('status', {}, {}, PORT, 'x'.repeat(64));
+  const badAuth = await call('status', {}, {}, port, 'x'.repeat(64));
   ok('E10', '错误凭证被拒，且响应不回显真 token',
     badAuth.ok === false && badAuth.error.code === 'UNAUTHORIZED'
     && TOKEN && !JSON.stringify(badAuth).includes(TOKEN), badAuth.error);
@@ -91,7 +93,7 @@ console.log('[E] 守护进程');
   // 第二个进程抢同一个库：必须拒绝，而不是两个进程都开
   let second = null;
   try {
-    const s2 = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${PORT + 1}`], PORT + 1);
+    const s2 = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0']);
     await s2.ready;
     second = 'started';
     s2.p.kill();
@@ -107,14 +109,13 @@ console.log('\n[E] 强停接管');
 {
   const dir = mkdtempSync(join(tmpdir(), 'zx-e2-'));
   const dbPath = join(dir, 'data', 'xiangchu-mem.db');
-  const port = PORT + 5;
 
-  const a = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${port}`, '--mode', 'read_only'], port);
+  const a = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0', '--mode', 'read_only']);
   await a.ready;
   a.p.kill('SIGKILL');                                  // 真强杀：跑不到 exit 处理器
   await new Promise((r) => setTimeout(r, 500));
 
-  const b = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${port + 1}`, '--mode', 'read_only'], port + 1);
+  const b = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0', '--mode', 'read_only']);
   let boot = null; let err = null;
   try { boot = await b.ready; } catch (e) { err = e; }
   ok('E06', 'kill -9 之后新进程能接管（锁由内核随进程释放，不靠 PID 判断）',
@@ -129,9 +130,8 @@ console.log('\n[E] 并发抢占');
   const dbPath = join(dir, 'data', 'xiangchu-mem.db');
   const N = 5;
   const procs = [];
-  const tries = Array.from({ length: N }, (_, i) => {
-    const port = PORT + 20 + i;
-    const s = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${port}`, '--mode', 'read_only'], port);
+  const tries = Array.from({ length: N }, () => {
+    const s = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0', '--mode', 'read_only']);
     procs.push(s.p);
     return s.ready;
   });
@@ -150,12 +150,12 @@ console.log('\n[E] TCP 绑定地址');
 {
   const dir = mkdtempSync(join(tmpdir(), 'zx-e4-'));
   const dbPath = join(dir, 'data', 'xiangchu-mem.db');
-  const port = PORT + 40;
-  const { p, ready } = startDaemon(['--db', dbPath, '--socket', `tcp://127.0.0.1:${port}`, '--mode', 'read_only'], port);
+  const { p, ready } = startDaemon(['--db', dbPath, '--socket', 'tcp://127.0.0.1:0', '--mode', 'read_only']);
   let boot = null;
   try { boot = await ready; } catch { /* 见断言 */ }
+  const port = boundPort(boot);
   ok('E08', 'TCP 模式实际绑在 127.0.0.1，而不是 :: / 0.0.0.0（否则无认证接口暴露到局域网）',
-    boot?.bound === `127.0.0.1:${port}`, { bound: boot?.bound });
+    Number.isInteger(port) && port > 0 && boot?.bound === `127.0.0.1:${port}`, { bound: boot?.bound });
   p.kill();
 }
 
