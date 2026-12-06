@@ -251,6 +251,8 @@ db.close();
 - **模式总闸（`off` / `read_only` / `read_write`）**：`off` 下所有读写与检索一律停摆；`read_only` 下可以召回和看抽屉，但**不签发任何 `exposure_id`**、不改任何计数，杜绝「用读接口绕过只读策略」；只有 `read_write` 才允许入库、记账与回执。
 - **删除闭环**：`forgetMemory` 只删提炼后的记忆行，原文留在归档并明确回执告知；`forgetEverywhere` 需要管理员二次确认并给出显式消息列表，删光来源后写入 `deletion_ledger` 墓碑表，上游重放同一消息会被 `SUPPRESSED_DELETED` 拦下。
 - **三层派生校验**：`openDb` 默认在打开库时运行 `L1`（FTS5 `integrity-check`）、`L2`（逐行比对 `bigram(body) === fts_bigram`）与 `L3`（抽样两字检索端到端闭环）。
+- **不把可刷的数值交给模型**：常驻锚点注入（`buildPrefix`）只吐正文和来源提示，不带 `salience` / `weight`；MCP 展示层也会把 `weight`、`salience`、`score`、`considered_streak` 这些内部数值过滤掉，再交给模型。分数只给宿主调度和测试观测用——模型一旦看见可优化的数字，就会为了刷分而表演亲近，这个坑别人踩过，我们提前绕开。
+- **搜不到就不许编**：召回返回空列表、原文检索没命中，都只是「库里没有」。接入方别把空结果当成需要发挥的题目，直接说没找到。MCP 的 `memory_recall` 工具描述里写明了这一点，模型看到的就是同一句话。
 
 ---
 
@@ -288,6 +290,8 @@ node src/daemon.mjs --db /var/lib/xiangchu-mem/xiangchu-mem.db --socket /var/lib
 - **串行处理**：MCP 服务端基于 stdio 逐行**串行处理**请求，同一连接内单个慢调用会阻塞后续请求，请避免在客户端并发堆积重型检索调用。
 - **两套曝光回执独立**：`memory_recall` 返回的 `exposure_id` 仅用于 `memory_ack`；`memory_drawer` 返回的 `exposure_id` 必须使用 `memory_flash` 提交三格回执，不能混用。
 - **`memory_archive_search` 仅搜对话原文**：该工具检索的是经 `onMessage` 归档的**对话原文**。如果只调用过 `memory_save` 写入提炼后的记忆而没有归档过对话原文，`memory_archive_search` 会一直返回空结果（属正常行为）。
+- **空结果是答案，不是题目**：`memory_recall`、`memory_archive_search`、`memory_diary_search` 都可能返回空列表，那只说明库里没有。接入时请在系统提示里补一句「查不到就直说没找到」，别让模型把空白当成自由发挥的余地。这三个工具的描述里已经写了同样的提醒。
+- **看不到分数**：MCP 返回体经过过滤，`weight`、`salience`、`score`、`considered_streak` 不会出现在模型面前。如果你的宿主需要这些数字做排序或观测，请直接用 `src/` 里的 JS API，不要指望从 MCP 拿。
 
 ---
 

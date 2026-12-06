@@ -34,7 +34,7 @@ const TOOLS = [
   { name: 'memory_status', description: '查看记忆库状态（模式、策略、版本）', method: 'status', inputSchema: schema({}) },
   {
     name: 'memory_recall',
-    description: '按关键词召回候选记忆（不记账），返回可用于 memory_ack 的 exposure_id',
+    description: '按关键词召回候选记忆（不记账），返回可用于 memory_ack 的 exposure_id。返回空列表就是库里没有相关记录，请直接说没找到，不要据此编造',
     method: 'recall',
     inputSchema: schema({ q: Q_SCHEMA, budget: { type: 'string', enum: BUDGETS } }, ['q']),
   },
@@ -61,13 +61,13 @@ const TOOLS = [
   },
   {
     name: 'memory_archive_search',
-    description: '检索历史对话原文（已打码）',
+    description: '检索历史对话原文（已打码）。没有命中就是没这条记录，请直说没找到，不要编造',
     method: 'tools.archive_search',
     inputSchema: schema({ q: Q_SCHEMA, limit: LIMIT_SCHEMA }, ['q']),
   },
   {
     name: 'memory_diary_search',
-    description: '只读检索本地日记',
+    description: '只读检索本地日记。没有命中就是没写过，请直说没找到，不要编造',
     method: 'tools.diary_search',
     inputSchema: schema({ q: Q_SCHEMA }, ['q']),
   },
@@ -121,6 +121,23 @@ function formatDaemonError(err) {
 
 const rpcError = (code, message) => Object.assign(new Error(message), { rpcCode: code });
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
+
+// 内核的内部数值（权重、显著度、排序分、连续未用计数）只给宿主调度和观测用，
+// 不交给模型看：一旦模型看得见可优化的分数，它就会为了刷这个分数而表演。
+// 过滤只发生在 MCP 展示层，内核 API 与返回结构不变。
+const INTERNAL_FIELDS = new Set(['weight', 'salience', 'score', 'considered_streak']);
+function hideInternals(value) {
+  if (Array.isArray(value)) return value.map(hideInternals);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (INTERNAL_FIELDS.has(k)) continue;
+      out[k] = hideInternals(v);
+    }
+    return out;
+  }
+  return value;
+}
 
 function validateArgs(tool, raw) {
   if (raw !== undefined && (typeof raw !== 'object' || raw === null || Array.isArray(raw))) {
@@ -224,7 +241,7 @@ async function dispatch(method, params) {
     const clean = validateArgs(tool, params.arguments);
     try {
       const res = await callDaemon(tool.method, clean);
-      if (res.ok) return { content: [{ type: 'text', text: JSON.stringify(res.result, null, 0) }] };
+      if (res.ok) return { content: [{ type: 'text', text: JSON.stringify(hideInternals(res.result), null, 0) }] };
       return { content: [{ type: 'text', text: formatDaemonError(res.error) }], isError: true };
     } catch {
       return { content: [{ type: 'text', text: `daemon 没在跑: ${SOCK_PATH}` }], isError: true };

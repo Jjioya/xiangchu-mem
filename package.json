@@ -1,6 +1,6 @@
 {
   "name": "xiangchu-mem",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "AGPL-3.0",
   "type": "module",
   "description": "面向单人长期相处的本地 AI 记忆内核（Node 内置 SQLite，零第三方依赖）",
@@ -42,5 +42,6 @@
     "seed": "node tools/seed.mjs",
     "demo": "node tools/demo.mjs",
     "example": "node examples/minimal-loop.mjs"
-  }
+  },
+  "mcpName": "io.github.Jjioya/xiangchu-mem"
 }
