@@ -22,9 +22,11 @@
     "nodejs",
     "zero-dependency"
   ],
-  "engines": { "node": ">=24.0.0" },
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "bin": {
-    "xiangchu-mem-mcp": "./mcp/server.mjs"
+    "xiangchu-mem-mcp": "mcp/server.mjs"
   },
   "exports": {
     ".": "./src/adapter.mjs",
@@ -32,7 +34,15 @@
     "./src/*.mjs": "./src/*.mjs",
     "./src/*": "./src/*.mjs"
   },
-  "files": ["src", "mcp", "examples", "tools", "docs", "README.md", "LICENSE"],
+  "files": [
+    "src",
+    "mcp",
+    "examples",
+    "tools",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node test/all.mjs",
     "test:b": "node test/run.mjs",
