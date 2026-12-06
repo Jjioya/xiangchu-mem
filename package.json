@@ -1,9 +1,27 @@
 {
   "name": "xiangchu-mem",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "AGPL-3.0",
   "type": "module",
   "description": "面向单人长期相处的本地 AI 记忆内核（Node 内置 SQLite，零第三方依赖）",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jjioya/xiangchu-mem.git"
+  },
+  "homepage": "https://github.com/Jjioya/xiangchu-mem#readme",
+  "bugs": {
+    "url": "https://github.com/Jjioya/xiangchu-mem/issues"
+  },
+  "keywords": [
+    "memory",
+    "long-term-memory",
+    "ai-companion",
+    "local-first",
+    "sqlite",
+    "mcp",
+    "nodejs",
+    "zero-dependency"
+  ],
   "engines": { "node": ">=24.0.0" },
   "bin": {
     "xiangchu-mem-mcp": "./mcp/server.mjs"

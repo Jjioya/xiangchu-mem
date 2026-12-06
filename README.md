@@ -75,7 +75,7 @@ db.close();
 
 ## 三格回执：每次翻旧账，都要签一张
 
-![三格回执：已说 / 跳过 / 仅考虑](docs/assets/three-way-receipt.png)
+![三格回执：已说 / 跳过 / 仅考虑](https://raw.githubusercontent.com/Jjioya/xiangchu-mem/main/docs/assets/three-way-receipt.png)
 
 - **已说 `spoken`**：真开口提了。记一笔，然后 14 天里不再提第二遍。
 - **跳过 `dismissed`**：想到了，但这次时机不合适。记一笔，降权。
@@ -293,4 +293,4 @@ node src/daemon.mjs --db /var/lib/xiangchu-mem/xiangchu-mem.db --socket /var/lib
 
 ## 许可协议
 
-本项目采用 [AGPL-3.0](LICENSE) 开源协议发布。
+本项目采用 [AGPL-3.0](https://github.com/Jjioya/xiangchu-mem/blob/main/LICENSE) 开源协议发布。
