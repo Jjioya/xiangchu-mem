@@ -5,6 +5,16 @@
   "type": "module",
   "description": "面向单人长期相处的本地 AI 记忆内核（Node 内置 SQLite，零第三方依赖）",
   "engines": { "node": ">=24.0.0" },
+  "bin": {
+    "xiangchu-mem-mcp": "./mcp/server.mjs"
+  },
+  "exports": {
+    ".": "./src/adapter.mjs",
+    "./mcp": "./mcp/server.mjs",
+    "./src/*.mjs": "./src/*.mjs",
+    "./src/*": "./src/*.mjs"
+  },
+  "files": ["src", "mcp", "examples", "tools", "docs", "README.md", "LICENSE"],
   "scripts": {
     "test": "node test/all.mjs",
     "test:b": "node test/run.mjs",
