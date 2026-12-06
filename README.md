@@ -254,6 +254,43 @@ db.close();
 
 ---
 
+## 5. MCP 接入（Claude Desktop 等客户端）
+
+本包内置标准 stdio MCP 服务端（`mcp/server.mjs`，bin 名称 `xiangchu-mem-mcp`），通过本地守护进程 `src/daemon.mjs` 访问记忆库。
+
+### 启动守护进程
+
+```bash
+node src/daemon.mjs --db /var/lib/xiangchu-mem/xiangchu-mem.db --socket /var/lib/xiangchu-mem/memd.sock
+```
+
+### Claude Desktop / MCP 客户端配置示例
+
+```json
+{
+  "mcpServers": {
+    "xiangchu-mem": {
+      "command": "npx",
+      "args": ["-y", "-p", "xiangchu-mem", "xiangchu-mem-mcp"],
+      "env": {
+        "XIANGCHU_MEMD_SOCKET": "/var/lib/xiangchu-mem/memd.sock",
+        "XIANGCHU_MEMD_TOKEN_FILE": "/var/lib/xiangchu-mem/memd.token"
+      }
+    }
+  }
+}
+```
+
+> 默认只暴露只读及回执工具；如需启用写入工具 `memory_save`，请在 `env` 中额外设置 `"XIANGCHU_MCP_ALLOW_WRITE": "1"`。
+
+### 使用说明与注意事项
+
+- **串行处理**：MCP 服务端基于 stdio 逐行**串行处理**请求，同一连接内单个慢调用会阻塞后续请求，请避免在客户端并发堆积重型检索调用。
+- **两套曝光回执独立**：`memory_recall` 返回的 `exposure_id` 仅用于 `memory_ack`；`memory_drawer` 返回的 `exposure_id` 必须使用 `memory_flash` 提交三格回执，不能混用。
+- **`memory_archive_search` 仅搜对话原文**：该工具检索的是经 `onMessage` 归档的**对话原文**。如果只调用过 `memory_save` 写入提炼后的记忆而没有归档过对话原文，`memory_archive_search` 会一直返回空结果（属正常行为）。
+
+---
+
 ## 许可协议
 
 本项目采用 [AGPL-3.0](LICENSE) 开源协议发布。

@@ -34,13 +34,13 @@ const TOOLS = [
   { name: 'memory_status', description: '查看记忆库状态（模式、策略、版本）', method: 'status', inputSchema: schema({}) },
   {
     name: 'memory_recall',
-    description: '按关键词召回候选记忆（不记账）',
+    description: '按关键词召回候选记忆（不记账），返回可用于 memory_ack 的 exposure_id',
     method: 'recall',
     inputSchema: schema({ q: Q_SCHEMA, budget: { type: 'string', enum: BUDGETS } }, ['q']),
   },
   {
     name: 'memory_ack',
-    description: '确认实际注入上下文的记忆条目并记账',
+    description: '确认实际注入上下文的记忆条目并记账；仅用于确认 memory_recall 返回的 exposure_id（不适用于 memory_drawer）',
     method: 'ackContext',
     inputSchema: schema({
       exposure_id: ID_SCHEMA,
@@ -49,13 +49,13 @@ const TOOLS = [
   },
   {
     name: 'memory_drawer',
-    description: '翻抽屉随机抽取记忆，返回 exposure_id',
+    description: '翻抽屉随机抽取记忆，返回 exposure_id（必须使用 memory_flash 提交回执，不可传给 memory_ack）',
     method: 'tools.drawer_open',
     inputSchema: schema({ kind: { type: 'string', enum: KINDS }, limit: LIMIT_SCHEMA }),
   },
   {
     name: 'memory_flash',
-    description: '提交抽屉记忆的三格回执',
+    description: '提交翻抽屉记忆的三格回执（仅用于确认 memory_drawer 返回的 exposure_id）',
     method: 'tools.drawer_flash',
     inputSchema: schema({ exposure_id: ID_SCHEMA, outcome: { type: 'string', enum: OUTCOMES } }, ['exposure_id', 'outcome']),
   },
@@ -90,6 +90,34 @@ if (ALLOW_WRITE) {
 const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 let initialized = false;
 let seq = 0;
+
+const ERROR_MESSAGES = {
+  READ_ONLY: '当前为只读模式，禁止写入',
+  MODE_OFF: '记忆库已关闭（off 模式），拒绝访问',
+  EXPOSURE_NOT_FOUND: '未找到对应的曝光记录；若是 memory_drawer 返回的 exposure_id，请改用 memory_flash 提交回执，而非 memory_ack',
+  EXPOSURE_REQUIRED: '缺少必填的 exposure_id',
+  UNAUTHORIZED: '认证失败，请检查 memd.token 凭证',
+  FORBIDDEN: '无权执行此操作',
+  INVALID: '请求参数无效',
+  BAD_ARGS: '请求参数无效',
+  BAD_JSON: '请求 JSON 格式无效',
+  UNKNOWN_METHOD: '不支持的 daemon 方法',
+  NOT_FOUND: '未找到对应的记录',
+  EMPTY_QUERY: '检索关键词不能为空',
+  EMPTY_BODY: '记忆内容不能为空',
+  BAD_OUTCOME: '无效的回执状态，只能是 spoken / considered / dismissed',
+  NO_VALID_IDS: 'includedIds 中没有与该 exposure_id 匹配的有效记忆 ID',
+  DIARY_NOT_CONFIGURED: '未配置日记目录，无法检索日记',
+  SUPPRESSED_DELETED: '该记录已彻底删除，禁止重新写入',
+};
+
+function formatDaemonError(err) {
+  const code = err?.code || 'ERROR';
+  const detail = typeof err?.detail === 'string' ? err.detail.trim() : '';
+  if (detail && detail !== code) return `${code}: ${detail}`;
+  const mapped = ERROR_MESSAGES[code];
+  return mapped ? `${code}: ${mapped}` : code;
+}
 
 const rpcError = (code, message) => Object.assign(new Error(message), { rpcCode: code });
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
@@ -197,9 +225,7 @@ async function dispatch(method, params) {
     try {
       const res = await callDaemon(tool.method, clean);
       if (res.ok) return { content: [{ type: 'text', text: JSON.stringify(res.result, null, 0) }] };
-      const code = res.error?.code ?? 'ERROR';
-      const detail = res.error?.detail;
-      return { content: [{ type: 'text', text: detail ? `${code}: ${detail}` : code }], isError: true };
+      return { content: [{ type: 'text', text: formatDaemonError(res.error) }], isError: true };
     } catch {
       return { content: [{ type: 'text', text: `daemon 没在跑: ${SOCK_PATH}` }], isError: true };
     }

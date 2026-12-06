@@ -10,7 +10,9 @@
   },
   "exports": {
     ".": "./src/adapter.mjs",
-    "./mcp": "./mcp/server.mjs"
+    "./mcp": "./mcp/server.mjs",
+    "./src/*.mjs": "./src/*.mjs",
+    "./src/*": "./src/*.mjs"
   },
   "files": ["src", "mcp", "examples", "tools", "docs", "README.md", "LICENSE"],
   "scripts": {
