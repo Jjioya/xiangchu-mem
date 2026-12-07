@@ -1,0 +1,7 @@
+.git
+.github
+bench
+test
+docs/assets
+*.zip
+node_modules

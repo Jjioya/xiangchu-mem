@@ -115,7 +115,7 @@ db.close();
 克隆后直接运行以下三条命令（已在 Windows + Node.js `v24.16.0` 与 Debian Linux + Node.js `v24.22.2` 实测通过，macOS 等其他平台暂未单独验证，欢迎提 Issue 反馈）：
 
 ```bash
-# 1. 跑全量测试套件（7 套测试，143 条断言，脚本末尾会打印总数）
+# 1. 跑全量测试套件（9 套测试，154 条断言，脚本末尾会打印总数；CI 上 Windows + Linux 各跑一遍）
 node test/all.mjs
 
 # 2. 用合成样本建库并跑一次完整演示（原文检索 / 凭据打码 / 翻抽屉 / 三格回执）
@@ -284,6 +284,19 @@ node src/daemon.mjs --db /var/lib/xiangchu-mem/xiangchu-mem.db --socket /var/lib
 ```
 
 > 默认只暴露只读及回执工具；如需启用写入工具 `memory_save`，请在 `env` 中额外设置 `"XIANGCHU_MCP_ALLOW_WRITE": "1"`。
+
+### 用 Docker 跑
+
+镜像里同时起守护进程和 MCP 服务端，数据落在卷上，不用先手动起 daemon：
+
+```bash
+docker build -t xiangchu-mem .
+docker run --rm -i -v xiangchu-mem-data:/data xiangchu-mem
+```
+
+`-i` 不能省：MCP 走 stdin/stdout 传 JSON-RPC。写入工具照旧默认关闭，要开就在 `docker run` 上加 `-e XIANGCHU_MCP_ALLOW_WRITE=1`。
+
+容器里以非 root（`node`）运行，所以挂卷优先用上面的命名卷；改成 bind mount 到宿主机目录时，那个目录得先 `chown 1000:1000`，否则写不进去。
 
 ### 使用说明与注意事项
 
