@@ -3,6 +3,9 @@
 # 守护进程的 stdout 必须重定向走：MCP 走 stdio，多一行日志就把 JSON-RPC 流冲坏了。
 set -eu
 
+# 仓库挂到哪都能跑：按脚本位置推根目录，别写死 /app
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
 DATA="${XIANGCHU_MEM_DATA:-/data}"
 SOCK="$DATA/memd.sock"
 TOKEN="$DATA/memd.token"
@@ -11,7 +14,7 @@ DB="$DATA/mem.db"
 mkdir -p "$DATA"
 rm -f "$SOCK"
 
-node /app/src/daemon.mjs --db "$DB" --socket "$SOCK" >"$DATA/daemon.log" 2>&1 &
+node "$APP_DIR/src/daemon.mjs" --db "$DB" --socket "$SOCK" >"$DATA/daemon.log" 2>&1 &
 DAEMON_PID=$!
 
 cleanup() { kill "$DAEMON_PID" 2>/dev/null || true; }
@@ -28,7 +31,7 @@ while [ ! -S "$SOCK" ] || [ ! -s "$TOKEN" ]; do
   sleep 0.1
 done
 
-XIANGCHU_MEMD_SOCKET="$SOCK" XIANGCHU_MEMD_TOKEN_FILE="$TOKEN" node /app/mcp/server.mjs
+XIANGCHU_MEMD_SOCKET="$SOCK" XIANGCHU_MEMD_TOKEN_FILE="$TOKEN" node "$APP_DIR/mcp/server.mjs"
 CODE=$?
 cleanup
 exit $CODE
