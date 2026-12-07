@@ -1,7 +1,7 @@
 // 阶段 F：OR 兜底（部分命中）只降级追加，不插队（F01–F05）
 // 主通道是 bigram 硬 AND；这里是兜底通道的三条铁律：降级追加、门槛、不误捞。
 import { openDb, setConfig } from '../src/db.mjs';
-import { saveMemory, recallCandidates } from '../src/store.mjs';
+import { saveMemory, recallCandidates, ingestRaw, archiveSearch } from '../src/store.mjs';
 
 let pass = 0; const fails = [];
 function ok(id, name, cond, extra) {
@@ -91,6 +91,73 @@ console.log('[F] OR 兜底');
     { ids: crowded.map((i) => i.id), kept });
 
   for (const d of [db, d2, d3, d4, d5]) d.close();
+}
+
+// 归档检索（archiveSearch）同样对齐 PARTIAL_MIN_TOKENS = 2 的 OR 兜底：
+// 断了一组二字组能捞回、只沾一个不捞、别的 namespace 挤满时本 scope 照样出、兜底排在所有主命中之后。
+{
+  const da = openDb(':memory:');
+  let seq = 0;
+  const put = (body, extra = {}) => ingestRaw(da, {
+    source_instance_id: 'inst-f',
+    source_message_id: `msg-${++seq}`,
+    session_id: 's-f',
+    body,
+    ...extra,
+  }, T + seq * 1000).id;
+
+  const partialId = put('阳台的薄荷该分盆了');
+  const fullId = put('分盆那天风很大，薄荷分盆是春天的事');
+  put('上次她说腰一直不舒服，让我记着');
+
+  const res = archiveSearch(da, { q: '薄荷分盆', namespace: 'personal', allowedNamespaces: ['personal'] });
+  const rIds = res.rows.map((r) => r.id);
+  const rById = new Map(res.rows.map((r) => [r.id, r]));
+
+  ok('F08', 'archiveSearch：断了一组二字组的查询能捞回来',
+    rIds.includes(partialId) && rIds.includes(fullId),
+    { rIds, partialId, fullId });
+
+  const oneTokenOnly = archiveSearch(da, { q: '上次体检', namespace: 'personal', allowedNamespaces: ['personal'] });
+  ok('F09', 'archiveSearch：只沾一个二字组的不捞',
+    oneTokenOnly.rows.length === 0,
+    { rows: oneTokenOnly.rows });
+
+  ok('F10', 'archiveSearch：兜底条目排在所有主命中之后，且分数压在主命中最低分之下',
+    rIds[0] === fullId
+    && rIds.indexOf(partialId) > rIds.indexOf(fullId)
+    && rById.get(partialId).score < rById.get(fullId).score
+    && res.rows.every((r, k) => k === 0 || r.score <= res.rows[k - 1].score),
+    { scores: res.rows.map((r) => [r.id, r.score]) });
+
+  const capped = archiveSearch(da, { q: '薄荷分盆', namespace: 'personal', allowedNamespaces: ['personal'], limit: 1 });
+  ok('F11', 'archiveSearch：offset + limit 吃满时不触发兜底、不挤掉已有结果',
+    capped.rows.length === 1 && capped.rows[0].id === fullId,
+    { rows: capped.rows });
+
+  const da2 = openDb(':memory:');
+  for (let i = 0; i < 300; i++) {
+    ingestRaw(da2, {
+      source_instance_id: 'inst-f',
+      source_message_id: `chat-${i}`,
+      session_id: 's-chat',
+      namespace: 'chat',
+      body: `阳台的薄荷该分盆了，chat 第${i}条`,
+    }, T + i * 1000);
+  }
+  const keptId = ingestRaw(da2, {
+    source_instance_id: 'inst-f',
+    source_message_id: 'mine-1',
+    session_id: 's-mine',
+    namespace: 'personal',
+    body: '阳台的薄荷该分盆了',
+  }, T + 400_000).id;
+  const crowded = archiveSearch(da2, { q: '薄荷分盆', namespace: 'personal', allowedNamespaces: ['personal'] });
+  ok('F12', 'archiveSearch：别的 namespace 把索引挤满时，本 scope 兜底条目照样得出来',
+    crowded.rows.length === 1 && crowded.rows[0].id === keptId,
+    { ids: crowded.rows.map((r) => r.id), keptId });
+
+  for (const d of [da, da2]) d.close();
 }
 
 console.log(`\n结果：${pass} 通过 / ${fails.length} 失败`);

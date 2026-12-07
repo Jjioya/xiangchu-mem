@@ -299,6 +299,27 @@ export function exportSession(db, { session_id, ...scopeIn }, ctx = {}) {
 
 function rrf(rank, k = 60) { return 1 / (k + rank); }
 
+function partialArchiveCandidates(db, { tokens, whereSql, args, exclude }) {
+  if (tokens.length < PARTIAL_MIN_TOKENS) return [];
+  const expr = tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ');
+  const rows = db.prepare(`SELECT m.id AS id, m.fts_bigram AS fts_bigram
+    FROM raw_message m JOIN raw_message_fts_bigram f ON f.rowid = m.id
+    WHERE raw_message_fts_bigram MATCH ? AND ${whereSql}
+    ORDER BY rank LIMIT ${PARTIAL_SCAN_LIMIT}`)
+    .all(expr, ...args);
+
+  const out = [];
+  rows.forEach((r, i) => {
+    if (exclude.has(r.id)) return;
+    const have = new Set(String(r.fts_bigram ?? '').split(' '));
+    let matched = 0;
+    for (const t of tokens) if (have.has(t)) matched++;
+    if (matched < PARTIAL_MIN_TOKENS) return;
+    out.push({ id: r.id, matched, rank: rrf(i + 1) });
+  });
+  return out.sort((a, b) => b.matched - a.matched || b.rank - a.rank || a.id - b.id);
+}
+
 export function archiveSearch(db, { q, session_id, after, before, limit = 20, offset = 0, allowedNamespaces, namespace, ...scopeIn }) {
   const s = scopeOf({ ...scopeIn, namespace });
   if (allowedNamespaces && !allowedNamespaces.includes(s.namespace)) {
@@ -325,18 +346,20 @@ export function archiveSearch(db, { q, session_id, after, before, limit = 20, of
       ORDER BY ts DESC LIMIT ?`).all(...args, likePattern(q), Math.min(limit, likeLimit));
     return { rows: rows.map((r) => ({ ...r, score: null })), fallback: 'like' };
   }
-  const fq = ftsQuery(q);
+  const tokens = queryTokens(q);
+  const fq = tokens.length ? ftsQuery(q) : null;
   if (!fq) return { rows: [], fallback: null, note: 'EMPTY_QUERY' };
 
   // 作用域用 JOIN 过滤，不写 rowid IN (子查询)：后者会逼 SQLite 每命中一行回表扫一遍，
   // 2000 条的库上单次 90~340ms，JOIN 是 1ms 以下。结果集与顺序和子查询完全一致。
+  const whereSql = conds('m.').join(' AND ');
   const joined = `FROM raw_message m JOIN raw_message_fts_bigram f ON f.rowid = m.id
-    WHERE raw_message_fts_bigram MATCH ? AND ${conds('m.').join(' AND ')}`;
+    WHERE raw_message_fts_bigram MATCH ? AND ${whereSql}`;
   const big = db.prepare(`SELECT m.id AS id ${joined} ORDER BY rank LIMIT 50`).all(fq, ...args);
   let tri = [];
   if (getConfig(db, 'fts.trigram_enabled')) {
     tri = db.prepare(`SELECT m.id AS id FROM raw_message m JOIN raw_message_fts f ON f.rowid = m.id
-      WHERE raw_message_fts MATCH ? AND ${conds('m.').join(' AND ')} ORDER BY rank LIMIT 50`)
+      WHERE raw_message_fts MATCH ? AND ${whereSql} ORDER BY rank LIMIT 50`)
       .all(fq, ...args);
   }
 
@@ -344,14 +367,26 @@ export function archiveSearch(db, { q, session_id, after, before, limit = 20, of
   big.forEach((r, i) => scores.set(r.id, (scores.get(r.id) ?? 0) + rrf(i + 1)));
   tri.forEach((r, i) => scores.set(r.id, (scores.get(r.id) ?? 0) + rrf(i + 1)));
   const ids = [...scores.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  if (!ids.length) return { rows: [], fallback: null };
 
-  const ph = ids.map(() => '?').join(',');
+  // 兜底通道只追加：offset + limit 没吃满时才去捞命中至少两个不同二字组的归档，分数压在主命中最低分之下。
+  if (ids.length < offset + limit) {
+    const floor = ids.length ? scores.get(ids[ids.length - 1]) : Infinity;
+    const seen = new Set(ids);
+    for (const p of partialArchiveCandidates(db, { tokens, whereSql, args, exclude: seen })) {
+      const score = Math.min(p.rank * (p.matched / tokens.length), floor * 0.999);
+      scores.set(p.id, score);
+      ids.push(p.id);
+    }
+  }
+  const pageIds = ids.slice(offset, offset + limit);
+  if (!pageIds.length) return { rows: [], fallback: null };
+
+  const ph = pageIds.map(() => '?').join(',');
   const detail = db.prepare(`SELECT id, session_id, ts, role, substr(body,1,80) AS snippet
-    FROM raw_message WHERE id IN (${ph})`).all(...ids);
+    FROM raw_message WHERE id IN (${ph})`).all(...pageIds);
   const byId = new Map(detail.map((r) => [r.id, r]));
   return {
-    rows: ids.slice(offset, offset + limit).map((id) => ({ ...byId.get(id), score: scores.get(id) })),
+    rows: pageIds.map((id) => ({ ...byId.get(id), score: scores.get(id) })),
     fallback: null,
   };
 }
