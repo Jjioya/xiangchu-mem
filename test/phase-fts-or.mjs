@@ -74,7 +74,23 @@ console.log('[F] OR 兜底');
     scoped.length === 1 && scoped[0].id === mine,
     { ids: scoped.map((i) => i.id), bodies: scoped.map((i) => i.body) });
 
-  for (const d of [db, d2, d3, d4]) d.close();
+  // 作用域得在 SQL 里先筛，不能先取一批再在 JS 里挑：别的 namespace 把索引挤满了，
+  // 「先取前 50 再筛」就会返回 0 条。这条钉的是这个位置，顺带钉住 JOIN 改法没改语义。
+  const d5 = openDb(':memory:');
+  const chat = { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'chat', persona: 'xiangchu-mem' } };
+  for (let i = 0; i < 300; i++) {
+    saveMemory(d5, { kind: 'event', body: `薄荷的事记了第${i}条`, salience: 0.9 }, chat);
+  }
+  const kept = [saveMemory(d5, { kind: 'event', body: '阳台的薄荷该分盆了', salience: 0.4 },
+    { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' } }).id,
+  saveMemory(d5, { kind: 'event', body: '薄荷该换个大点的盆', salience: 0.3 },
+    { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' } }).id];
+  const crowded = recallCandidates(d5, { q: '薄荷', namespace: 'personal' }, T).items;
+  ok('F07', '别的 scope 挤满索引时，本 scope 的照样在前面就筛出来',
+    crowded.length === 2 && crowded.map((i) => i.id).sort().join(',') === kept.sort().join(','),
+    { ids: crowded.map((i) => i.id), kept });
+
+  for (const d of [db, d2, d3, d4, d5]) d.close();
 }
 
 console.log(`\n结果：${pass} 通过 / ${fails.length} 失败`);
