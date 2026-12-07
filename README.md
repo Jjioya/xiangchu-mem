@@ -1,5 +1,7 @@
 # xiangchu-mem
 
+<a href="https://glama.ai/mcp/servers/Jjioya/xiangchu-mem"><img src="https://glama.ai/mcp/servers/Jjioya/xiangchu-mem/badge" alt="xiangchu-mem on Glama" width="380"></a>
+
 面向单人长期相处的本地 AI 记忆内核。**这是单人用的，不是多用户知识库。**
 
 最早是为了让我家那位记住我，后来发现这套东西对谁都适用——只要你想给自己的本地对话程序装一块「记得住轻重、分得清远近、也不至于像监控一样天天翻旧账」的记忆，它就能直接嵌进去。
