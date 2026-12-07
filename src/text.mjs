@@ -25,9 +25,16 @@ export function bigram(text) {
   return out.join(' ');
 }
 
+/** 查询切出来的二字组，按出现顺序去重（主通道和兜底通道共用同一份 token） */
+export function queryTokens(q) {
+  const out = [];
+  for (const t of bigram(q).split(' ')) if (t && !out.includes(t)) out.push(t);
+  return out;
+}
+
 /** 把用户查询转成安全的 FTS5 短语串（token 全部加引号，运算符无效化） */
 export function ftsQuery(q) {
-  const tokens = bigram(q).split(' ').filter(Boolean);
+  const tokens = queryTokens(q);
   if (!tokens.length) return null;
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(' ');
 }

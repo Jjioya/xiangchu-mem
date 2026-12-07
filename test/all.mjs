@@ -11,6 +11,7 @@ const suites = [
   ['阶段 H   冻结项加固（第一轮复核 11 条）', 'phase-h.mjs'],
   ['阶段 I   负向矩阵（第二轮复核 P0/P1）', 'phase-i.mjs'],
   ['阶段 D   日记零副本扫描', 'phase-d.mjs'],
+  ['阶段 F   OR 兜底只降级追加', 'phase-fts-or.mjs'],
   ['阶段 E   守护进程自检（read_only/权限/单写者锁）', 'phase-e-daemon.mjs'],
   ['阶段 M   MCP 展示层不泄露内部数值', 'phase-mcp.mjs'],
 ];

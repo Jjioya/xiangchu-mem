@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { bigram, ftsQuery, isSingleHan, likePattern, maskCredentials } from './text.mjs';
+import { bigram, ftsQuery, queryTokens, isSingleHan, likePattern, maskCredentials } from './text.mjs';
 import { MemError, getPolicy, requireWritable, getConfig } from './db.mjs';
 
 export const DEFAULT_SCOPE = Object.freeze({ owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' });
@@ -371,6 +371,49 @@ function halfLifeDays(db, m, now) {
   }
 }
 
+// 兜底通道的门槛：至少命中两个不同的查询二字组。
+// 只沾一个的不算——"上次体检"和"上次她说腰一直不舒服"共享的只有「上次」，
+// 那是另一件事，捞上来就是编。E-201~E-205 那五道题钉的就是这条线。
+const PARTIAL_MIN_TOKENS = 2;
+
+/**
+ * 部分命中兜底：查询里少了某个二字组时，别让整条归零。
+ *
+ * 两步走，都是为了别把代价乘上 token 数：
+ * 1. 一条 OR 查询取名次靠前的候选，不写 `rowid IN (子查询)`——那会逼 SQLite 每命中一行回表扫一遍，
+ *    2000 条的库上单次就要几十毫秒；
+ * 2. 取回的 fts_bigram 跟索引里的 token 是同一份（都由 bigram() 生成），直接数字面命中数，
+ *    不用再为每个 token 查一遍。
+ *
+ * 返回 [{ id, matched, rank }]，按命中数降序、同数按名次降序。
+ */
+const PARTIAL_SCAN_LIMIT = 200;
+
+function partialCandidates(db, { tokens, scope, exclude }) {
+  if (tokens.length < PARTIAL_MIN_TOKENS) return [];
+  const expr = tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ');
+  const hits = db.prepare(`SELECT rowid AS id FROM mem_fts_bigram
+    WHERE mem_fts_bigram MATCH ? ORDER BY rank LIMIT ${PARTIAL_SCAN_LIMIT}`).all(expr);
+  if (!hits.length) return [];
+
+  const ph = hits.map(() => '?').join(',');
+  const rows = db.prepare(`SELECT id, fts_bigram FROM mem
+    WHERE id IN (${ph}) AND owner_id=? AND namespace=? AND persona=? AND status='active'`)
+    .all(...hits.map((h) => h.id), scope.owner_id, scope.namespace, scope.persona);
+
+  const rankOf = new Map(hits.map((h, i) => [h.id, i + 1]));
+  const out = [];
+  for (const r of rows) {
+    if (exclude.has(r.id)) continue;
+    const have = new Set(String(r.fts_bigram ?? '').split(' '));
+    let matched = 0;
+    for (const t of tokens) if (have.has(t)) matched++;
+    if (matched < PARTIAL_MIN_TOKENS) continue;
+    out.push({ id: r.id, matched, rank: rrf(rankOf.get(r.id) ?? PARTIAL_SCAN_LIMIT) });
+  }
+  return out.sort((a, b) => b.matched - a.matched || b.rank - a.rank || a.id - b.id);
+}
+
 /** 只选候选，不动任何计数；返回的 exposure_id 用于后续确认 */
 export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeIn } = {}, now = Date.now()) {
   const mode = getPolicy(db);
@@ -378,42 +421,65 @@ export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeI
   const s = scopeOf(scopeIn);
   const capKey = { chat: 'recall.chat_max_items', serious: 'recall.serious_max_items', task: 'recall.task_max_items' }[budget];
   const maxItems = getConfig(db, capKey);
-  const fq = ftsQuery(q);
+  const tokens = queryTokens(q);
+  const fq = tokens.length ? ftsQuery(q) : null;
   if (!fq) return { items: [], mode };
 
   const scopeSql = 'SELECT id FROM mem WHERE owner_id=? AND namespace=? AND persona=? AND status=\'active\'';
+  const scopeArgs = [s.owner_id, s.namespace, s.persona];
   const big = db.prepare(`SELECT rowid AS id FROM mem_fts_bigram
     WHERE mem_fts_bigram MATCH ? AND rowid IN (${scopeSql}) ORDER BY rank LIMIT 50`)
-    .all(fq, s.owner_id, s.namespace, s.persona);
+    .all(fq, ...scopeArgs);
   let tri = [];
   if (getConfig(db, 'fts.trigram_enabled')) {
     tri = db.prepare(`SELECT rowid AS id FROM mem_fts
       WHERE mem_fts MATCH ? AND rowid IN (${scopeSql}) ORDER BY rank LIMIT 50`)
-      .all(fq, s.owner_id, s.namespace, s.persona);
+      .all(fq, ...scopeArgs);
   }
   const scores = new Map();
   big.forEach((r, i) => scores.set(r.id, (scores.get(r.id) ?? 0) + rrf(i + 1)));
   tri.forEach((r, i) => scores.set(r.id, (scores.get(r.id) ?? 0) + rrf(i + 1)));
-  if (!scores.size) return { items: [], mode };
 
   const capBoost = getConfig(db, 'decay.usage_boost_cap');
-  const rows = [];
-  for (const [id, rrfScore] of scores) {
-    const m = db.prepare(`SELECT id, body, kind, salience, weight, no_decay, recall_count, event_at,
-                                 created_at, privacy, status, due_at, source_partial
-                          FROM mem WHERE id=?`).get(id);
-    if (!m || m.status !== 'active' || m.privacy === 'private') continue;
+  const pick = (m, rrfScore, coverage) => {
     const hl = halfLifeDays(db, m, now);
     const ageDays = Math.max(0, (now - (m.event_at ?? m.created_at)) / DAY);
     const decay = Number.isFinite(hl) ? Math.pow(2, -ageDays / hl) : 1;
     const boost = Math.min(1 + 0.10 * Math.log1p(m.recall_count), capBoost);
-    rows.push({
-      id: m.id, body: m.body, kind: m.kind, score: Number(((0.15 + 0.85 * m.salience) * decay * boost * (1 + rrfScore)).toFixed(6)),
+    return {
+      id: m.id, body: m.body, kind: m.kind,
+      score: Number(((0.15 + 0.85 * m.salience) * decay * boost * (1 + rrfScore) * coverage).toFixed(6)),
       half_life_days: Number.isFinite(hl) ? hl : null,
       source_partial: m.source_partial === 1,
-    });
+    };
+  };
+  const load = (id) => db.prepare(`SELECT id, body, kind, salience, weight, no_decay, recall_count, event_at,
+                                 created_at, privacy, status, due_at, source_partial
+                          FROM mem WHERE id=?`).get(id);
+
+  // 主通道：所有二字组都在才算命中，顺序和分数跟以前一模一样
+  const rows = [];
+  for (const [id, rrfScore] of scores) {
+    const m = load(id);
+    if (!m || m.status !== 'active' || m.privacy === 'private') continue;
+    rows.push(pick(m, rrfScore, 1));
   }
   rows.sort((a, b) => b.score - a.score);
+
+  // 兜底通道只追加：主通道没吃满名额时才去捞部分命中，捞到的排在所有主命中之后。
+  // 分数带覆盖率折扣，再压在主通道最低分之下——就算调用方按 score 重排也不会插队。
+  if (rows.length < maxItems) {
+    const floor = rows.length ? rows[rows.length - 1].score : Infinity;
+    const seen = new Set(rows.map((r) => r.id));
+    for (const p of partialCandidates(db, { tokens, scope: s, exclude: seen })) {
+      const m = load(p.id);
+      if (!m || m.status !== 'active' || m.privacy === 'private') continue;
+      const r = pick(m, p.rank, p.matched / tokens.length);
+      r.score = Number(Math.min(r.score, floor * 0.999).toFixed(6));
+      rows.push(r);
+    }
+  }
+  if (!rows.length) return { items: [], mode };
   const items = rows.slice(0, maxItems);
 
   // 只读不签票：没有可消费的凭证，也就没有"用读绕过策略"
