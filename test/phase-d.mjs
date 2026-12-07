@@ -314,7 +314,10 @@ console.log('\n[D] 匹配与阈值');
     && plain.hits.length === 1,
     { regex: regexLike.hits.length, plain: plain.hits.length });
 
-  const fast = await scanDir(dir, ['牙疼'], { thresholdMs: 0 });
+  // 这么小的目录常在 1 ms 内扫完，Date.now() 的分辨率会把耗时记成 0，
+  // 「超过 0 ms」就成了随机结果。推进式 now 让判定与时钟精度无关。
+  let tick = 0;
+  const fast = await scanDir(dir, ['牙疼'], { thresholdMs: 0, now: () => (tick += 5) });
   const lenient = await scanDir(dir, ['牙疼'], { thresholdMs: 600_000 });
   ok('D11', '超阈值只提示"可重开索引讨论"，不自动建索引',
     fast.suggestIndex === true && lenient.suggestIndex === false
