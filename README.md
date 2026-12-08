@@ -8,7 +8,7 @@
 
 ## 30 秒跑通
 
-需要 **Node.js 24+**，不用 `npm install`，没有 `node_modules`。把下面 46 行存成仓库根目录的 `quickstart.mjs`，然后：
+需要 **Node.js 24+**。包在 npm 上，跑 MCP 服务 `npx` 一条命令就能起；想读源码或直接跑下面的本地示例就 `git clone`，**两条路都不装任何第三方依赖**（没有 `node_modules`）。把下面 46 行存成仓库根目录的 `quickstart.mjs`，然后：
 
 ```bash
 git clone https://github.com/Jjioya/xiangchu-mem && cd xiangchu-mem
@@ -100,7 +100,7 @@ db.close();
 
 - **纯本地**：所有读写都在本机完成，没有云端同步，也没有外部 API 调用。
 - **单文件 SQLite**：对话原文、记忆条目、双语索引（FTS5 `trigram` + 中文 `bigram`）、删除账本和暴露凭证全部收在一个 `.db` 文件里，备份只用 `VACUUM INTO`。
-- **零第三方依赖**：需要 **Node.js 24+**（已实测 Windows `v24.16.0` / Debian Linux `v24.22.2`，内置 `node:sqlite` 开箱即用；若在 Node 22.5+ 运行需额外加 `--experimental-sqlite`），不需要 `npm install`，没有 `node_modules`。
+- **零第三方依赖**：需要 **Node.js 24+**（已实测 Windows `v24.16.0` / Debian Linux `v24.22.2`，内置 `node:sqlite` 开箱即用；若在 Node 22.5+ 运行需额外加 `--experimental-sqlite`）。包在 npm 上（`npx` 一条命令就能跑，也可直接 `npm install xiangchu-mem` 作为库引入），想读源码就 `clone`，两条路都不拉取任何第三方依赖。
 
 > **注意（单写者锁）**：同一时间只能有一个写者。多进程请自行串行化（或统一经 `src/daemon.mjs` 单写者守护进程访问），否则会锁等待或报错。
 
