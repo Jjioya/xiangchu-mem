@@ -361,7 +361,7 @@ function partialArchiveCandidates(db, { tokens, whereSql, args, exclude }) {
   return out.sort((a, b) => b.matched - a.matched || b.rank - a.rank || a.id - b.id);
 }
 
-export function archiveSearch(db, { q, session_id, after, before, limit = 20, offset = 0, allowedNamespaces, namespace, include_superseded = false, ...scopeIn }) {
+export function archiveSearch(db, { q, session_id, after, before, limit = 20, offset = 0, allowedNamespaces, namespace, ...scopeIn }) {
   const s = scopeOf({ ...scopeIn, namespace });
   if (allowedNamespaces && !allowedNamespaces.includes(s.namespace)) {
     return { rows: [], fallback: null, note: 'NAMESPACE_NOT_ALLOWED' };
@@ -427,11 +427,7 @@ export function archiveSearch(db, { q, session_id, after, before, limit = 20, of
     FROM raw_message WHERE id IN (${ph})`).all(...pageIds);
   const byId = new Map(detail.map((r) => [r.id, r]));
   return {
-    rows: pageIds.map((id) => ({
-      ...byId.get(id),
-      score: scores.get(id),
-      ...(include_superseded ? { superseded_by: null } : {}),
-    })),
+    rows: pageIds.map((id) => ({ ...byId.get(id), score: scores.get(id) })),
     fallback: null,
   };
 }

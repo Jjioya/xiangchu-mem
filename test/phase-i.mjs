@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { openDb, setConfig } from '../src/db.mjs';
+import { openDb, setConfig, EXPECTED } from '../src/db.mjs';
 import { saveMemory, ingestRaw, recallCandidates, ackContext } from '../src/store.mjs';
 import { drawerOpen, drawerFlash } from '../src/flash.mjs';
 import { createMemoryPlugin } from '../src/adapter.mjs';
@@ -353,7 +353,7 @@ console.log('\n[I] 启动校验异常回滚');
 
   ok('V46', 'startupVerify 抛异常：报 POSTCHECK_FAILED、patch 回 4、旧结构完好、随后可正常重开',
     err?.code === 'MIGRATION_POSTCHECK_FAILED' && patch === '4' && hasRecall === 0 && memCount === 1
-    && reopenedPatch === '6',
+    && reopenedPatch === EXPECTED.patch,
     { err: err?.code, patch, hasRecall, memCount, reopenedPatch });
 }
 

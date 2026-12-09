@@ -3,7 +3,7 @@ import { readFileSync, copyFileSync, existsSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const EXPECTED = { schema_version: 'xiangchu-mem-v3', patch: '6' };
+export const EXPECTED = { schema_version: 'xiangchu-mem-v3', patch: '6' };
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_SPEC = {

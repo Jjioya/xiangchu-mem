@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { EXPECTED } from '../src/db.mjs';
 
 let pass = 0; const fails = [];
 let TOKEN = null;   // 每条请求都要带本地凭证；daemon 启动时写进 token 文件
@@ -65,8 +66,8 @@ console.log('[E] 守护进程');
     boot);
 
   const st = await call('status', {}, {}, port);
-  ok('E02', 'status() 经 socket 可读，mode=read_only、patch=6、verify=true',
-    st.ok && st.result.mode === 'read_only' && st.result.schema_patch === '6' && st.result.verify === true,
+  ok('E02', `status() 经 socket 可读，mode=read_only、patch=${EXPECTED.patch}、verify=true`,
+    st.ok && st.result.mode === 'read_only' && st.result.schema_patch === EXPECTED.patch && st.result.verify === true,
     st.result);
 
   const denied = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'operator', role: 'admin' }, port);

@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, setConfig, getConfig, MemError } from '../src/db.mjs';
+import { openDb, setConfig, getConfig, MemError, EXPECTED } from '../src/db.mjs';
 import {
   saveMemory, ingestRaw, archiveSearch, forgetMemory, forgetEverywhere, setWeightManual,
 } from '../src/store.mjs';
@@ -263,7 +263,7 @@ console.log('\n[8] 版本契约');
   const v = db1.prepare("SELECT v FROM schema_meta WHERE k='schema_version'").get().v;
   const patch = db1.prepare("SELECT v FROM schema_meta WHERE k='patch'").get().v;
   db1.close();
-  ok('V14a', '空目录初始化 → schema_version/patch 正确', v === 'xiangchu-mem-v3' && patch === '6', { v, patch });
+  ok('V14a', '空目录初始化 → schema_version/patch 正确', v === 'xiangchu-mem-v3' && patch === EXPECTED.patch, { v, patch });
   const db2 = openDb(p);
   db2.prepare("UPDATE schema_meta SET v='9' WHERE k='patch'").run();
   db2.close();

@@ -2,7 +2,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, setConfig } from '../src/db.mjs';
+import { openDb, setConfig, EXPECTED } from '../src/db.mjs';
 import {
   ingestRaw, importSession, listSessions, getTranscript, exportSession, archiveSearch,
 } from '../src/store.mjs';
@@ -106,8 +106,8 @@ console.log('\n[B+1] 版本迁移');
   const jSame = db2.prepare(`SELECT COUNT(*) n FROM ingest_journal j JOIN raw_message r
     ON r.ingest_id=j.ingest_id AND r.source_message_id=j.source_message_id`).get().n;
   const from = db2.prepare("SELECT value FROM config WHERE key='meta.last_migrated_from'").get();
-  ok('W06', 'patch=3 旧库升到 6：补表、回填 journal、留痕、数据不丢',
-    patch === '6' && hasJournal && kept === 1 && jn === 1 && jSame === 1 && from?.value?.includes('patch-3'),
+  ok('W06', `patch=3 旧库升到 ${EXPECTED.patch}：补表、回填 journal、留痕、数据不丢`,
+    patch === EXPECTED.patch && hasJournal && kept === 1 && jn === 1 && jSame === 1 && from?.value?.includes('patch-3'),
     { patch, hasJournal, kept, jn, jSame, from: from?.value });
   db2.close();
 }
