@@ -3,7 +3,10 @@ import { bigram, ftsQuery, queryTokens, isSingleHan, likePattern, maskCredential
 import { MemError, getPolicy, requireWritable, getConfig } from './db.mjs';
 
 export const DEFAULT_SCOPE = Object.freeze({ owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' });
-const BEHAVIOR_FIELDS = ['kind', 'tier', 'weight', 'no_decay', 'emotion_tags', 'salience', 'no_flashback', 'privacy'];
+const BEHAVIOR_FIELDS = [
+  'kind', 'tier', 'weight', 'no_decay', 'emotion_tags', 'salience', 'no_flashback', 'privacy',
+  'evidence', 'time_precision', 'supersedes',
+];
 const TAG_RE = /^[\p{Script=Han}A-Za-z0-9]+$/u;
 const DAY = 86400_000;
 const TS_MIN = 946_684_800_000;      // 2000-01-01
@@ -115,22 +118,60 @@ export function saveMemory(db, draft, ctx = {}, now = Date.now()) {
   const body = String(draft.body ?? '');
   if (!body.trim()) throw new MemError('EMPTY_BODY');
   const ts = now;
+  const timePrecision = draft.time_precision ?? 'unknown';
+  const eventAt = timePrecision === 'unknown' ? null : (draft.event_at ?? ts);
+  const evidence = draft.evidence ?? 'heard';
+  const evidenceRef = evidence === 'heard' ? (draft.evidence_ref ?? null) : null;
+  const supersedesId = draft.supersedes ?? null;
 
-  const info = db.prepare(`
+  const insertStmt = () => db.prepare(`
     INSERT INTO mem (owner_id, namespace, persona, kind, tier, body, body_len, fts_bigram,
                      fts_bigram_version, privacy, emotion_tags, weight, weight_source, no_decay,
                      salience, no_flashback, due_at, closed_at, backfilled, anchor_month_day,
-                     event_at, status, created_at, updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     event_at, status, time_precision, evidence, evidence_ref, supersedes,
+                     created_at, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `).run(
     scope.owner_id, scope.namespace, scope.persona,
     kind, draft.tier ?? 'archive', body, body.length, bigram(body), '1',
     draft.privacy ?? 'normal', tagsJson, weight, weight_source, 0,
     draft.salience ?? 0.5, 0, draft.due_at ?? null, draft.closed_at ?? null,
-    draft.backfilled ? 1 : 0, draft.anchor_month_day ?? null, draft.event_at ?? ts,
-    'active', ts, ts,
+    draft.backfilled ? 1 : 0, draft.anchor_month_day ?? null, eventAt,
+    'active', timePrecision, evidence, evidenceRef, supersedesId, ts, ts,
   );
-  return { id: Number(info.lastInsertRowid), weight, weight_source, kind, scope };
+
+  let newId;
+  if (supersedesId !== null) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const old = db.prepare(
+        'SELECT id, owner_id, namespace, persona, superseded_by, evidence FROM mem WHERE id = ?',
+      ).get(supersedesId);
+      if (!old) throw new MemError('SUPERSEDES_TARGET_MISSING', String(supersedesId));
+      if (old.owner_id !== scope.owner_id || old.namespace !== scope.namespace || old.persona !== scope.persona) {
+        throw new MemError('SUPERSEDES_SCOPE_MISMATCH');
+      }
+      if (old.superseded_by !== null) throw new MemError('SUPERSEDES_ALREADY_SUPERSEDED', String(supersedesId));
+      if (evidence === 'inferred' && old.evidence === 'heard') {
+        throw new MemError('INFERRED_CANNOT_OVERRIDE_HEARD');
+      }
+      const info = insertStmt();
+      newId = Number(info.lastInsertRowid);
+      db.prepare('UPDATE mem SET superseded_by = ?, updated_at = ? WHERE id = ?').run(newId, ts, supersedesId);
+      db.exec('COMMIT');
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch { /* 已回滚 */ }
+      throw e;
+    }
+  } else {
+    const info = insertStmt();
+    newId = Number(info.lastInsertRowid);
+  }
+
+  return {
+    id: newId, weight, weight_source, kind, scope,
+    time_precision: timePrecision, evidence, evidence_ref: evidenceRef, supersedes: supersedesId,
+  };
 }
 
 export function setWeightManual(db, id, { weight, no_decay }, ctx = {}, now = Date.now()) {
