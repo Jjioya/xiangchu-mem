@@ -9,11 +9,15 @@ import { openDb } from '../src/db.mjs';
 import { saveMemory, recallCandidates } from '../src/store.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CTX = { role: 'admin', grantedFields: ['kind', 'tier', 'body', 'salience', 'emotion_tags', 'privacy'], secondConfirmed: true };
+const CTX = {
+  role: 'admin',
+  grantedFields: ['kind', 'tier', 'body', 'salience', 'emotion_tags', 'privacy', 'evidence', 'time_precision', 'supersedes'],
+  secondConfirmed: true,
+};
 
 const args = process.argv.slice(2);
 const verbose = args.includes('--verbose');
-const only = args.find((a) => ['hit', 'empty', 'rewrite'].includes(a)) ?? null;
+const only = args.find((a) => ['hit', 'empty', 'rewrite', 'schema_v4'].includes(a)) ?? null;
 
 function loadCases() {
   const files = readdirSync(join(HERE, 'cases')).filter((f) => f.endsWith('.json')).sort();
@@ -29,13 +33,39 @@ function runCase(c) {
   const dir = mkdtempSync(join(tmpdir(), 'zx-bench-'));
   const db = openDb(join(dir, 'bench.db'));
   try {
-    for (const body of c.db ?? []) {
-      saveMemory(db, { kind: 'event', body, salience: 0.5 }, CTX);
+    const refIds = new Map();
+    for (const entry of c.db ?? []) {
+      if (typeof entry === 'string') {
+        saveMemory(db, { kind: 'event', body: entry, salience: 0.5 }, CTX);
+      } else {
+        const draft = { kind: 'event', salience: 0.5, ...entry };
+        delete draft.ref;
+        if (draft.supersedes_ref) {
+          draft.supersedes = refIds.get(draft.supersedes_ref);
+          delete draft.supersedes_ref;
+        }
+        const saved = saveMemory(db, draft, CTX);
+        if (entry.ref) refIds.set(entry.ref, saved.id);
+      }
     }
     // 作用域由库的实例强制锁定，这里不传 owner/namespace，跟宿主调用的默认路径一致
-    const { items } = recallCandidates(db, { q: c.query, budget: c.budget ?? 'chat' });
+    const opts = { q: c.query, budget: c.budget ?? 'chat' };
+    if (c.include_superseded) opts.include_superseded = true;
+    const { items } = recallCandidates(db, opts);
     if (c.type === 'empty') {
       return { pass: items.length === 0, got: items.length, detail: items.map((i) => i.body) };
+    }
+    if (c.type === 'schema_v4') {
+      let ok = (c.expect ?? []).every((frag) => items.some((i) => i.body.includes(frag)));
+      if (c.forbid) ok = ok && c.forbid.every((frag) => items.every((i) => !i.body.includes(frag)));
+      if (c.expect_count != null) ok = ok && items.length === c.expect_count;
+      const target = items.find((i) => (c.expect ?? []).every((frag) => i.body.includes(frag)));
+      if (c.expect_time_precision) ok = ok && target?.time_precision === c.expect_time_precision;
+      if (c.expect_event_at != null) ok = ok && target?.event_at === c.expect_event_at;
+      if (c.expect_evidence) ok = ok && target?.evidence === c.expect_evidence;
+      if (c.expect_evidence_ref_null) ok = ok && target?.evidence_ref === null;
+      if (c.expect_superseded_by_present) ok = ok && Number.isInteger(target?.superseded_by);
+      return { pass: ok, got: items.length, detail: items.map((i) => i.body) };
     }
     const hit = (c.expect ?? []).some((frag) => items.some((i) => i.body.includes(frag)));
     return { pass: hit, got: items.length, detail: items.map((i) => i.body) };

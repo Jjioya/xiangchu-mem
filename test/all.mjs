@@ -14,6 +14,8 @@ const suites = [
   ['阶段 F   OR 兜底只降级追加', 'phase-fts-or.mjs'],
   ['阶段 E   守护进程自检（read_only/权限/单写者锁）', 'phase-e-daemon.mjs'],
   ['阶段 M   MCP 展示层不泄露内部数值', 'phase-mcp.mjs'],
+  ['阶段 S4  0.4 schema 迁移与约束', 'phase-schema-v4.mjs'],
+  ['阶段 S5  覆盖链与环检测', 'phase-supersede.mjs'],
 ];
 
 let failed = 0;

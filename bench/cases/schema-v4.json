@@ -1,0 +1,93 @@
+[
+  {
+    "id": "S4-001",
+    "type": "schema_v4",
+    "note": "season 精度记忆：只带季度精度，不出具体日期（time_precision=season）",
+    "db": [
+      {
+        "body": "去年秋天去公园看银杏",
+        "time_precision": "season",
+        "evidence": "heard"
+      }
+    ],
+    "query": "看银杏",
+    "expect": ["看银杏"],
+    "expect_time_precision": "season"
+  },
+  {
+    "id": "S4-002",
+    "type": "schema_v4",
+    "note": "day 精度记忆：保留具体日期时间戳（time_precision=day 且 event_at 非空）",
+    "db": [
+      {
+        "body": "十月十五日去医院复查膝盖",
+        "time_precision": "day",
+        "event_at": 1728950400000,
+        "evidence": "heard"
+      }
+    ],
+    "query": "复查膝盖",
+    "expect": ["复查膝盖"],
+    "expect_time_precision": "day",
+    "expect_event_at": 1728950400000
+  },
+  {
+    "id": "S4-003",
+    "type": "schema_v4",
+    "note": "inferred 记忆不当原话：evidence=inferred 且 evidence_ref 归一为 null",
+    "db": [
+      {
+        "body": "推测她最近工作压力很大",
+        "evidence": "inferred",
+        "evidence_ref": 999
+      }
+    ],
+    "query": "工作压力",
+    "expect": ["工作压力"],
+    "expect_evidence": "inferred",
+    "expect_evidence_ref_null": true
+  },
+  {
+    "id": "S4-004",
+    "type": "schema_v4",
+    "note": "覆盖后问现在只出一条：默认过滤 superseded_by IS NULL，只返回最新条",
+    "db": [
+      {
+        "ref": "old",
+        "body": "以前住在海淀区老房子",
+        "evidence": "heard"
+      },
+      {
+        "body": "现在搬到朝阳区新房子，不再住海淀区",
+        "evidence": "heard",
+        "supersedes_ref": "old"
+      }
+    ],
+    "query": "海淀区",
+    "include_superseded": false,
+    "expect": ["搬到朝阳区"],
+    "forbid": ["以前住在海淀区"],
+    "expect_count": 1
+  },
+  {
+    "id": "S4-005",
+    "type": "schema_v4",
+    "note": "覆盖后问以前能查到旧的：include_superseded=true 返回旧条并带出 superseded_by",
+    "db": [
+      {
+        "ref": "old",
+        "body": "以前住在海淀区老房子",
+        "evidence": "heard"
+      },
+      {
+        "body": "现在搬到朝阳区新房子，不再住海淀区",
+        "evidence": "heard",
+        "supersedes_ref": "old"
+      }
+    ],
+    "query": "海淀区",
+    "include_superseded": true,
+    "expect": ["以前住在海淀区"],
+    "expect_superseded_by_present": true
+  }
+]
