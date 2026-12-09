@@ -65,8 +65,8 @@ console.log('[E] 守护进程');
     boot);
 
   const st = await call('status', {}, {}, port);
-  ok('E02', 'status() 经 socket 可读，mode=read_only、patch=5、verify=true',
-    st.ok && st.result.mode === 'read_only' && st.result.schema_patch === '5' && st.result.verify === true,
+  ok('E02', 'status() 经 socket 可读，mode=read_only、patch=6、verify=true',
+    st.ok && st.result.mode === 'read_only' && st.result.schema_patch === '6' && st.result.verify === true,
     st.result);
 
   const denied = await call('tools.diary_search', { q: '下雨', confirm: true }, { actor: 'operator', role: 'admin' }, port);

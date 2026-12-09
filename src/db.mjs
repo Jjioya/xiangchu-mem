@@ -3,7 +3,7 @@ import { readFileSync, copyFileSync, existsSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const EXPECTED = { schema_version: 'xiangchu-mem-v3', patch: '5' };
+const EXPECTED = { schema_version: 'xiangchu-mem-v3', patch: '6' };
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 export const CONFIG_SPEC = {
@@ -53,6 +53,13 @@ const COLUMN_PATCHES = {
     owner_id: 'TEXT NOT NULL DEFAULT ""',
     namespace: 'TEXT NOT NULL DEFAULT ""',
     persona: 'TEXT NOT NULL DEFAULT ""',
+  },
+  mem: {
+    time_precision: "TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','unknown'))",
+    evidence: "TEXT NOT NULL DEFAULT 'heard' CHECK (evidence IN ('heard','inferred','derived'))",
+    evidence_ref: 'INTEGER',
+    supersedes: 'INTEGER REFERENCES mem(id) ON DELETE SET NULL',
+    superseded_by: 'INTEGER REFERENCES mem(id) ON DELETE SET NULL',
   },
 };
 
@@ -225,25 +232,47 @@ function ensureColumns(db) {
 }
 
 function doMigrate(db, prev) {
-  // 以 raw_message 为唯一真相重建 journal 并回填（含旧库历史行）
-  db.exec('DROP TABLE IF EXISTS ingest_journal');
-  db.exec(`CREATE TABLE ingest_journal (
-    owner_id TEXT NOT NULL, namespace TEXT NOT NULL, persona TEXT NOT NULL,
-    source_instance_id TEXT NOT NULL, source_message_id TEXT NOT NULL,
-    ingest_id TEXT NOT NULL, first_seen_at INTEGER NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (owner_id, namespace, persona, source_instance_id, source_message_id))`);
-  const backfill = db.prepare(`
-    INSERT OR IGNORE INTO ingest_journal
-      (owner_id, namespace, persona, source_instance_id, source_message_id,
-       ingest_id, first_seen_at, attempts)
-    SELECT owner_id, namespace, persona, source_instance_id, source_message_id,
-           ingest_id, created_at, 1 FROM raw_message`).run();
+  if (prev.patch < 5) {
+    // 以 raw_message 为唯一真相重建 journal 并回填（含旧库历史行）
+    db.exec('DROP TABLE IF EXISTS ingest_journal');
+    db.exec(`CREATE TABLE ingest_journal (
+      owner_id TEXT NOT NULL, namespace TEXT NOT NULL, persona TEXT NOT NULL,
+      source_instance_id TEXT NOT NULL, source_message_id TEXT NOT NULL,
+      ingest_id TEXT NOT NULL, first_seen_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (owner_id, namespace, persona, source_instance_id, source_message_id))`);
+    const backfill = db.prepare(`
+      INSERT OR IGNORE INTO ingest_journal
+        (owner_id, namespace, persona, source_instance_id, source_message_id,
+         ingest_id, first_seen_at, attempts)
+      SELECT owner_id, namespace, persona, source_instance_id, source_message_id,
+             ingest_id, created_at, 1 FROM raw_message`).run();
 
-  const ins = db.prepare('INSERT OR REPLACE INTO config (key, value, note) VALUES (?,?,?)');
-  ins.run('meta.last_migrated_from', JSON.stringify(`patch-${prev.patch}`), '上次迁移来源');
-  ins.run('meta.last_migrated_at', JSON.stringify(Date.now()), '上次迁移时间');
-  ins.run('meta.last_journal_backfilled', JSON.stringify(Number(backfill.changes)), '本次回填的 journal 行数');
+    const ins = db.prepare('INSERT OR REPLACE INTO config (key, value, note) VALUES (?,?,?)');
+    ins.run('meta.last_migrated_from', JSON.stringify(`patch-${prev.patch}`), '上次迁移来源');
+    ins.run('meta.last_migrated_at', JSON.stringify(Date.now()), '上次迁移时间');
+    ins.run('meta.last_journal_backfilled', JSON.stringify(Number(backfill.changes)), '本次回填的 journal 行数');
+  }
+  if (prev.patch < 6) {
+    db.exec(`CREATE TABLE auth_grant_field_new (
+      grant_id TEXT NOT NULL REFERENCES auth_grant(id) ON DELETE CASCADE,
+      field    TEXT NOT NULL CHECK (field IN (
+        'kind','tier','body','privacy','sensitivity','event_at','expires_at',
+        'weight','weight_source','no_decay','emotion_tags','salience',
+        'no_flashback','due_at','closed_at','backfilled','anchor_month_day','context',
+        'namespace',
+        'time_precision','evidence','evidence_ref','supersedes','superseded_by'
+      )),
+      PRIMARY KEY (grant_id, field)
+    )`);
+    db.exec('INSERT INTO auth_grant_field_new (grant_id, field) SELECT grant_id, field FROM auth_grant_field');
+    db.exec('DROP TABLE auth_grant_field');
+    db.exec('ALTER TABLE auth_grant_field_new RENAME TO auth_grant_field');
+    const fkErrors = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkErrors.length) {
+      throw new MemError('FOREIGN_KEY_CHECK_FAILED', JSON.stringify(fkErrors));
+    }
+  }
   db.prepare("UPDATE schema_meta SET v=? WHERE k='patch'").run(EXPECTED.patch);
 }
 

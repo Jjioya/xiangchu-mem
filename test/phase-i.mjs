@@ -353,7 +353,7 @@ console.log('\n[I] 启动校验异常回滚');
 
   ok('V46', 'startupVerify 抛异常：报 POSTCHECK_FAILED、patch 回 4、旧结构完好、随后可正常重开',
     err?.code === 'MIGRATION_POSTCHECK_FAILED' && patch === '4' && hasRecall === 0 && memCount === 1
-    && reopenedPatch === '5',
+    && reopenedPatch === '6',
     { err: err?.code, patch, hasRecall, memCount, reopenedPatch });
 }
 
