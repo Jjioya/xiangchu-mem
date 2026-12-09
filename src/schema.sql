@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS auth_grant_field (
     'kind','tier','body','privacy','sensitivity','event_at','expires_at',
     'weight','weight_source','no_decay','emotion_tags','salience',
     'no_flashback','due_at','closed_at','backfilled','anchor_month_day','context',
-    'namespace'
+    'namespace',
+    'time_precision','evidence','evidence_ref','supersedes','superseded_by'
   )),
   PRIMARY KEY (grant_id, field)
 );
@@ -69,6 +70,11 @@ CREATE TABLE IF NOT EXISTS mem (
   event_at           INTEGER,
   status             TEXT NOT NULL DEFAULT 'active'
                      CHECK (status IN ('active','archived','tombstone')),
+  time_precision     TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','unknown')),
+  evidence           TEXT NOT NULL DEFAULT 'heard' CHECK (evidence IN ('heard','inferred','derived')),
+  evidence_ref       INTEGER,
+  supersedes         INTEGER REFERENCES mem(id) ON DELETE SET NULL,
+  superseded_by      INTEGER REFERENCES mem(id) ON DELETE SET NULL,
   source_partial     INTEGER NOT NULL DEFAULT 0 CHECK (source_partial IN (0,1)),
   policy_version     TEXT NOT NULL DEFAULT '1',
   created_at         INTEGER NOT NULL,
