@@ -361,7 +361,7 @@ function partialArchiveCandidates(db, { tokens, whereSql, args, exclude }) {
   return out.sort((a, b) => b.matched - a.matched || b.rank - a.rank || a.id - b.id);
 }
 
-export function archiveSearch(db, { q, session_id, after, before, limit = 20, offset = 0, allowedNamespaces, namespace, ...scopeIn }) {
+export function archiveSearch(db, { q, session_id, after, before, limit = 20, offset = 0, allowedNamespaces, namespace, include_superseded = false, ...scopeIn }) {
   const s = scopeOf({ ...scopeIn, namespace });
   if (allowedNamespaces && !allowedNamespaces.includes(s.namespace)) {
     return { rows: [], fallback: null, note: 'NAMESPACE_NOT_ALLOWED' };
@@ -427,7 +427,11 @@ export function archiveSearch(db, { q, session_id, after, before, limit = 20, of
     FROM raw_message WHERE id IN (${ph})`).all(...pageIds);
   const byId = new Map(detail.map((r) => [r.id, r]));
   return {
-    rows: pageIds.map((id) => ({ ...byId.get(id), score: scores.get(id) })),
+    rows: pageIds.map((id) => ({
+      ...byId.get(id),
+      score: scores.get(id),
+      ...(include_superseded ? { superseded_by: null } : {}),
+    })),
     fallback: null,
   };
 }
@@ -470,13 +474,44 @@ const PARTIAL_MIN_TOKENS = 2;
  * 返回 [{ id, matched, rank }]，按命中数降序、同数按名次降序。
  */
 const PARTIAL_SCAN_LIMIT = 200;
+const EVIDENCE_TIE_EPSILON = 0.01;
+const EVIDENCE_RANK = Object.freeze({ heard: 0, derived: 1, inferred: 2 });
+const MAX_SUPERSEDE_HOPS = 5;
 
-function partialCandidates(db, { tokens, scope, exclude }) {
+function compareRecallRows(a, b) {
+  const diff = b.score - a.score;
+  if (Math.abs(diff) <= EVIDENCE_TIE_EPSILON) {
+    const ea = EVIDENCE_RANK[a.evidence] ?? 1;
+    const eb = EVIDENCE_RANK[b.evidence] ?? 1;
+    if (ea !== eb) return ea - eb;
+  }
+  return diff;
+}
+
+/** 沿 superseded_by 往回走最多 5 步，走满 5 步仍未到头即停并标记 SUPERSEDE_CHAIN_BROKEN */
+export function resolveSupersedeChain(db, startId) {
+  let cur = db.prepare('SELECT * FROM mem WHERE id = ?').get(startId);
+  if (!cur) return { row: null, hops: 0 };
+  let hops = 0;
+  while (cur.superseded_by !== null && hops < MAX_SUPERSEDE_HOPS) {
+    const next = db.prepare('SELECT * FROM mem WHERE id = ?').get(cur.superseded_by);
+    if (!next) break;
+    cur = next;
+    hops += 1;
+  }
+  if (cur.superseded_by !== null && hops >= MAX_SUPERSEDE_HOPS) {
+    return { row: cur, hops, note: 'SUPERSEDE_CHAIN_BROKEN' };
+  }
+  return { row: cur, hops };
+}
+
+function partialCandidates(db, { tokens, scope, exclude, includeSuperseded = false }) {
   if (tokens.length < PARTIAL_MIN_TOKENS) return [];
   const expr = tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ');
+  const supCond = includeSuperseded ? '' : ' AND m.superseded_by IS NULL';
   const rows = db.prepare(`SELECT m.id AS id, m.fts_bigram AS fts_bigram
     FROM mem m JOIN mem_fts_bigram f ON f.rowid = m.id
-    WHERE mem_fts_bigram MATCH ? AND m.owner_id=? AND m.namespace=? AND m.persona=? AND m.status='active'
+    WHERE mem_fts_bigram MATCH ? AND m.owner_id=? AND m.namespace=? AND m.persona=? AND m.status='active'${supCond}
     ORDER BY rank LIMIT ${PARTIAL_SCAN_LIMIT}`)
     .all(expr, scope.owner_id, scope.namespace, scope.persona);
 
@@ -493,7 +528,7 @@ function partialCandidates(db, { tokens, scope, exclude }) {
 }
 
 /** 只选候选，不动任何计数；返回的 exposure_id 用于后续确认 */
-export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeIn } = {}, now = Date.now()) {
+export function recallCandidates(db, { q, budget = 'chat', request_id, include_superseded = false, ...scopeIn } = {}, now = Date.now()) {
   const mode = getPolicy(db);
   if (mode === 'off') return { items: [], disabled: true, mode };
   const s = scopeOf(scopeIn);
@@ -504,7 +539,8 @@ export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeI
   if (!fq) return { items: [], mode };
 
   // 同 archiveSearch：作用域用 JOIN 过滤，不用 rowid IN (子查询)。结果集与顺序不变。
-  const scopeCond = 'm.owner_id=? AND m.namespace=? AND m.persona=? AND m.status=\'active\'';
+  const supCond = include_superseded ? '' : ' AND m.superseded_by IS NULL';
+  const scopeCond = `m.owner_id=? AND m.namespace=? AND m.persona=? AND m.status='active'${supCond}`;
   const scopeArgs = [s.owner_id, s.namespace, s.persona];
   const big = db.prepare(`SELECT m.id AS id FROM mem m JOIN mem_fts_bigram f ON f.rowid = m.id
     WHERE mem_fts_bigram MATCH ? AND ${scopeCond} ORDER BY rank LIMIT 50`)
@@ -525,15 +561,27 @@ export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeI
     const ageDays = Math.max(0, (now - (m.event_at ?? m.created_at)) / DAY);
     const decay = Number.isFinite(hl) ? Math.pow(2, -ageDays / hl) : 1;
     const boost = Math.min(1 + 0.10 * Math.log1p(m.recall_count), capBoost);
-    return {
+    const item = {
       id: m.id, body: m.body, kind: m.kind,
       score: Number(((0.15 + 0.85 * m.salience) * decay * boost * (1 + rrfScore) * coverage).toFixed(6)),
       half_life_days: Number.isFinite(hl) ? hl : null,
       source_partial: m.source_partial === 1,
+      time_precision: m.time_precision,
+      evidence: m.evidence,
+      evidence_ref: m.evidence_ref,
+      event_at: m.event_at,
+      supersedes: m.supersedes,
+      superseded_by: m.superseded_by,
     };
+    if (m.superseded_by !== null) {
+      const chain = resolveSupersedeChain(db, m.id);
+      if (chain.note) item.note = chain.note;
+    }
+    return item;
   };
   const load = (id) => db.prepare(`SELECT id, body, kind, salience, weight, no_decay, recall_count, event_at,
-                                 created_at, privacy, status, due_at, source_partial
+                                 created_at, privacy, status, due_at, source_partial,
+                                 time_precision, evidence, evidence_ref, supersedes, superseded_by
                           FROM mem WHERE id=?`).get(id);
 
   // 主通道：所有二字组都在才算命中，顺序和分数跟以前一模一样
@@ -541,18 +589,20 @@ export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeI
   for (const [id, rrfScore] of scores) {
     const m = load(id);
     if (!m || m.status !== 'active' || m.privacy === 'private') continue;
+    if (!include_superseded && m.superseded_by !== null) continue;
     rows.push(pick(m, rrfScore, 1));
   }
-  rows.sort((a, b) => b.score - a.score);
+  rows.sort(compareRecallRows);
 
   // 兜底通道只追加：主通道没吃满名额时才去捞部分命中，捞到的排在所有主命中之后。
   // 分数带覆盖率折扣，再压在主通道最低分之下——就算调用方按 score 重排也不会插队。
   if (rows.length < maxItems) {
     const floor = rows.length ? rows[rows.length - 1].score : Infinity;
     const seen = new Set(rows.map((r) => r.id));
-    for (const p of partialCandidates(db, { tokens, scope: s, exclude: seen })) {
+    for (const p of partialCandidates(db, { tokens, scope: s, exclude: seen, includeSuperseded: include_superseded })) {
       const m = load(p.id);
       if (!m || m.status !== 'active' || m.privacy === 'private') continue;
+      if (!include_superseded && m.superseded_by !== null) continue;
       const r = pick(m, p.rank, p.matched / tokens.length);
       r.score = Number(Math.min(r.score, floor * 0.999).toFixed(6));
       rows.push(r);
@@ -573,7 +623,9 @@ export function recallCandidates(db, { q, budget = 'chat', request_id, ...scopeI
       .get(s.owner_id, s.namespace, s.persona, request_id);
     if (existed) {
       const ids = JSON.parse(existed.ids_json);
-      const again = ids.map((id) => db.prepare('SELECT id, body, kind, source_partial FROM mem WHERE id=?').get(id)).filter(Boolean);
+      const again = ids.map((id) => db.prepare(
+        'SELECT id, body, kind, source_partial, time_precision, evidence, evidence_ref, event_at, supersedes, superseded_by FROM mem WHERE id=?',
+      ).get(id)).filter(Boolean);
       return {
         items: again.map((m) => ({ ...m, source_partial: m.source_partial === 1 })),
         mode, exposure_id: existed.exposure_id, request_id, reused: true, should_speak: null,
