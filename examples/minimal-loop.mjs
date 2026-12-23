@@ -7,13 +7,13 @@ const db = openDb(':memory:');
 const ctx = {
   role: 'admin',
   allowedNamespaces: ['personal'],
-  grantedFields: ['kind', 'tier', 'body', 'salience'],
+  grantedFields: ['kind', 'tier', 'body', 'salience', 'evidence'],
 };
 
 // 1. 初始化：写入少量关系锚点与历史片段（真实环境直接接已有 SQLite 文件路径）
-saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9 }, ctx);
-saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8 }, ctx);
-saveMemory(db, { kind: 'event', body: '小时候十一岁骑车摔过一次，膝盖留了疤', salience: 0.9 }, ctx, Date.now() - 30 * 86400_000);
+saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9, evidence: 'heard' }, ctx);
+saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8, evidence: 'heard' }, ctx);
+saveMemory(db, { kind: 'event', body: '小时候十一岁骑车摔过一次，膝盖留了疤', salience: 0.9, evidence: 'heard' }, ctx, Date.now() - 30 * 86400_000);
 
 const mem = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
 const userInput = '今天膝盖又有点隐隐作痛，有点困';

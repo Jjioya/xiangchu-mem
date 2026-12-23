@@ -18,7 +18,7 @@ function ok(id, name, cond, extra) {
 }
 function throws(fn) { try { fn(); return null; } catch (e) { return e; } }
 const T = 1_700_000_000_000;
-const grant = { role: 'admin', secondConfirmed: true, grantedFields: ['kind','body','tier','salience','emotion_tags','privacy'] };
+const grant = { role: 'admin', secondConfirmed: true, grantedFields: ['kind','body','tier','salience','emotion_tags','privacy','evidence'] };
 
 function hashTables(db) {
   const h = createHash('sha256');
@@ -46,8 +46,8 @@ console.log('[H] journal 身份范围');
 console.log('\n[H] 召回记账边界');
 {
   const db = openDb(':memory:');
-  const m1 = saveMemory(db, { kind: 'event', body: '牙疼那天在下雨', salience: 0.8 }, grant, T - 30 * 86400_000);
-  const m2 = saveMemory(db, { kind: 'event', body: '牙疼之后吃了药', salience: 0.6 }, grant, T - 40 * 86400_000);
+  const m1 = saveMemory(db, { kind: 'event', body: '牙疼那天在下雨', salience: 0.8, evidence: 'heard' }, grant, T - 30 * 86400_000);
+  const m2 = saveMemory(db, { kind: 'event', body: '牙疼之后吃了药', salience: 0.6, evidence: 'heard' }, grant, T - 40 * 86400_000);
   const before = db.prepare('SELECT id, recall_count, last_recalled FROM mem ORDER BY id').all();
 
   const c1 = recallCandidates(db, { q: '牙疼', namespace: 'personal' }, T);
@@ -99,7 +99,7 @@ console.log('\n[H] 时间戳');
 console.log('\n[H] 跨 owner 隔离');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: 'A 的私人牙疼记录', salience: 0.9 }, grant, T);
+  saveMemory(db, { kind: 'event', body: 'A 的私人牙疼记录', salience: 0.9, evidence: 'heard' }, grant, T);
   ingestRaw(db, { owner_id: 'owner-A', namespace: 'personal', persona: 'xiangchu-mem', source_instance_id: 'web', source_message_id: 'a1', session_id: 'sa', ts: T, role: 'user', body: 'A 的牙疼对话' }, T);
 
   const pB = createMemoryPlugin(db, { owner_id: 'owner-B', persona: 'xiangchu-mem', allowedNamespaces: ['personal', 'chat'] });
@@ -118,7 +118,7 @@ console.log('\n[H] 跨 owner 隔离');
 console.log('\n[H] 只读不发放凭证');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '只读时不该发凭证', salience: 0.9 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '只读时不该发凭证', salience: 0.9, evidence: 'heard' }, grant, T);
   db.prepare("UPDATE policy SET mode='read_only' WHERE id=1").run();
   const d = drawerOpen(db, { limit: 2 }, T);
   const expRows = db.prepare('SELECT COUNT(*) n FROM flash_exposure').get().n;
@@ -134,9 +134,9 @@ console.log('\n[H] 身份伪造');
 {
   const db = openDb(':memory:');
   const pA = createMemoryPlugin(db, { owner_id: 'owner-A', persona: 'xiangchu-mem', allowedNamespaces: ['personal'] });
-  const ctx = { role: 'admin', allowedNamespaces: ['personal'], grantedFields: ['kind','body','salience'] };
-  const forgedNs = throws(() => pA.tools.memory_save(ctx, { kind: 'event', body: '伪造域', namespace: 'task' }));
-  const saved = pA.tools.memory_save(ctx, { kind: 'event', body: '伪装测试', salience: 0.5, owner_id: 'attacker', persona: 'other' });
+  const ctx = { role: 'admin', allowedNamespaces: ['personal'], grantedFields: ['kind','body','salience','evidence'] };
+  const forgedNs = throws(() => pA.tools.memory_save(ctx, { kind: 'event', body: '伪造域', namespace: 'task', evidence: 'heard' }));
+  const saved = pA.tools.memory_save(ctx, { kind: 'event', body: '伪装测试', salience: 0.5, owner_id: 'attacker', persona: 'other', evidence: 'heard' });
   const stored = db.prepare('SELECT owner_id, persona, namespace FROM mem WHERE id=?').get(saved.id);
   ok('V33a', '伪造 namespace 直接拒；伪造 owner/persona 被服务端覆盖',
     forgedNs?.code === 'NAMESPACE_NOT_ALLOWED'
@@ -224,7 +224,7 @@ console.log('\n[H] 上下文越权');
 console.log('\n[H] 关闭态按行比对');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '关闭态测试条目', salience: 0.7 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '关闭态测试条目', salience: 0.7, evidence: 'heard' }, grant, T);
   const p = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
   const h0 = hashTables(db);
   db.prepare("UPDATE policy SET mode='off' WHERE id=1").run();
@@ -240,8 +240,8 @@ console.log('\n[H] 关闭态按行比对');
 console.log('\n[H] 部分确认');
 {
   const db = openDb(':memory:');
-  const a = saveMemory(db, { kind: 'event', body: '膝盖上的疤', salience: 0.9 }, grant, T - 20 * 86400_000);
-  const b = saveMemory(db, { kind: 'event', body: '膝盖又疼了', salience: 0.85 }, grant, T - 25 * 86400_000);
+  const a = saveMemory(db, { kind: 'event', body: '膝盖上的疤', salience: 0.9, evidence: 'heard' }, grant, T - 20 * 86400_000);
+  const b = saveMemory(db, { kind: 'event', body: '膝盖又疼了', salience: 0.85, evidence: 'heard' }, grant, T - 25 * 86400_000);
   const c = recallCandidates(db, { q: '膝盖', namespace: 'personal' }, T);
   const ack = ackContext(db, { exposure_id: c.exposure_id, includedIds: [a.id] }, T);
   const counts = db.prepare('SELECT id, recall_count FROM mem ORDER BY id').all();
@@ -256,7 +256,7 @@ console.log('\n[H] 部分确认');
 console.log('\n[H] 回执并发');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '并发消费测试', salience: 0.9 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '并发消费测试', salience: 0.9, evidence: 'heard' }, grant, T);
   const d = drawerOpen(db, { limit: 1 }, T);
   const exp = d.items[0].exposure_id;
   const first = drawerFlash(db, { exposure_id: exp, outcome: 'spoken' }, T);
@@ -271,7 +271,7 @@ console.log('\n[H] 回执并发');
 console.log('\n[H] 来源不完整标记');
 {
   const db = openDb(':memory:');
-  const m = saveMemory(db, { kind: 'event', body: '多来源的一段记忆', salience: 0.9 }, grant, T - 10 * 86400_000);
+  const m = saveMemory(db, { kind: 'event', body: '多来源的一段记忆', salience: 0.9, evidence: 'heard' }, grant, T - 10 * 86400_000);
   db.prepare('UPDATE mem SET source_partial=1 WHERE id=?').run(m.id);
   const c = recallCandidates(db, { q: '多来源', namespace: 'personal' }, T);
   const d = drawerOpen(db, { limit: 1 }, T);

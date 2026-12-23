@@ -18,7 +18,7 @@ function ok(id, name, cond, extra) {
 function throws(fn) { try { fn(); return null; } catch (e) { return e; } }
 const T = 1_700_000_000_000;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const grant = { role: 'admin', secondConfirmed: true, grantedFields: ['kind','body','tier','salience','emotion_tags','privacy'] };
+const grant = { role: 'admin', secondConfirmed: true, grantedFields: ['kind','body','tier','salience','emotion_tags','privacy','evidence'] };
 
 function rowHash(db) {
   const h = createHash('sha256');
@@ -32,7 +32,7 @@ function rowHash(db) {
 console.log('[I] 只读零写入');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '只读时不该签票', salience: 0.9 }, grant, T - 30 * 86400_000);
+  saveMemory(db, { kind: 'event', body: '只读时不该签票', salience: 0.9, evidence: 'heard' }, grant, T - 30 * 86400_000);
   const p = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
   const ctx = { role: 'admin', allowedNamespaces: ['personal'], grantedFields: ['kind','body'] };
   db.prepare("UPDATE policy SET mode='read_only' WHERE id=1").run();
@@ -54,7 +54,7 @@ console.log('[I] 只读零写入');
 console.log('\n[I] 确认列表');
 {
   const db = openDb(':memory:');
-  const m = saveMemory(db, { kind: 'event', body: '牙疼反复发作', salience: 0.9 }, grant, T - 20 * 86400_000);
+  const m = saveMemory(db, { kind: 'event', body: '牙疼反复发作', salience: 0.9, evidence: 'heard' }, grant, T - 20 * 86400_000);
   const c = recallCandidates(db, { q: '牙疼', namespace: 'personal' }, T);
   const dup = ackContext(db, { exposure_id: c.exposure_id, includedIds: [m.id, m.id, m.id] }, T);
   const cnt = db.prepare('SELECT recall_count FROM mem WHERE id=?').get(m.id).recall_count;
@@ -71,7 +71,7 @@ console.log('\n[I] 跨域确认');
 {
   const db = openDb(':memory:');
   const grantA = { ...grant, serverScope: { owner_id: 'owner-A', namespace: 'personal', persona: 'xiangchu-mem' } };
-  const mA = saveMemory(db, { kind: 'event', body: 'A 的牙疼记录', salience: 0.9 }, grantA, T - 20 * 86400_000);
+  const mA = saveMemory(db, { kind: 'event', body: 'A 的牙疼记录', salience: 0.9, evidence: 'heard' }, grantA, T - 20 * 86400_000);
   const cA = recallCandidates(db, { q: '牙疼', namespace: 'personal', owner_id: 'owner-A' }, T);
   const h0 = rowHash(db);
   const cross = throws(() => ackContext(db, { exposure_id: cA.exposure_id, includedIds: [mA.id], owner_id: 'owner-B' }, T));
@@ -89,7 +89,7 @@ console.log('\n[I] 旧列升级');
   const dir = mkdtempSync(join(tmpdir(), 'zx-i4-'));
   const path = join(dir, 'old.db');
   let db = openDb(path);
-  saveMemory(db, { kind: 'event', body: '旧库里的记忆', salience: 0.8 }, grant, T - 10 * 86400_000);
+  saveMemory(db, { kind: 'event', body: '旧库里的记忆', salience: 0.8, evidence: 'heard' }, grant, T - 10 * 86400_000);
   const r = ingestRaw(db, { source_instance_id: 'web', source_message_id: 'old-9', session_id: 'so', ts: T, role: 'user', body: '旧库里的对话' }, T);
   db.close();
 
@@ -117,7 +117,7 @@ console.log('\n[I] 迁移失败不推进');
   const dir = mkdtempSync(join(tmpdir(), 'zx-i5-'));
   const path = join(dir, 'boom.db');
   let db = openDb(path);
-  saveMemory(db, { kind: 'event', body: '迁移失败前的一条', salience: 0.5 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '迁移失败前的一条', salience: 0.5, evidence: 'heard' }, grant, T);
   db.close();
 
   // 用一个同名 VIEW 卡住迁移里的 DROP TABLE，制造真实的迁移失败
@@ -168,7 +168,7 @@ console.log('\n[I] 参数伪造');
 {
   const db = openDb(':memory:');
   const grantA = { ...grant, serverScope: { owner_id: 'owner-A', namespace: 'personal', persona: 'xiangchu-mem' } };
-  saveMemory(db, { kind: 'event', body: 'A 域的一条旧事', salience: 0.9 }, grantA, T - 20 * 86400_000);
+  saveMemory(db, { kind: 'event', body: 'A 域的一条旧事', salience: 0.9, evidence: 'heard' }, grantA, T - 20 * 86400_000);
   const p = createMemoryPlugin(db, { owner_id: 'owner-A', allowedNamespaces: ['personal'] });
   const ctx = { role: 'admin', allowedNamespaces: ['personal'] };
   setConfig(db, 'flashback.wake_enabled', true, ctx);
@@ -219,8 +219,8 @@ console.log('\n[I] 导出例外');
 console.log('\n[I] 会话去重');
 {
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '旧事一', salience: 0.9 }, grant, T - 20 * 86400_000);
-  saveMemory(db, { kind: 'event', body: '旧事二', salience: 0.8 }, grant, T - 21 * 86400_000);
+  saveMemory(db, { kind: 'event', body: '旧事一', salience: 0.9, evidence: 'heard' }, grant, T - 20 * 86400_000);
+  saveMemory(db, { kind: 'event', body: '旧事二', salience: 0.8, evidence: 'heard' }, grant, T - 21 * 86400_000);
   const p = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
   const s1 = p.tools.drawer_open({ session_id: 's1' }, { limit: 1 });
   const s2 = p.tools.drawer_open({ session_id: 's2' }, { limit: 1 });
@@ -268,7 +268,7 @@ console.log('\n[I] 事后校验回滚');
   const dir = mkdtempSync(join(tmpdir(), 'zx-i13-'));
   const path = join(dir, 'post.db');
   let db = openDb(path);
-  saveMemory(db, { kind: 'event', body: '事后校验前的一条', salience: 0.5 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '事后校验前的一条', salience: 0.5, evidence: 'heard' }, grant, T);
   // 造"v4 时代"的库：没有 recall_exposure，版本降回 4
   db.exec('DROP TABLE recall_exposure');
   db.prepare("UPDATE schema_meta SET v='4' WHERE k='patch'").run();
@@ -323,7 +323,7 @@ console.log('\n[I] 启动校验异常回滚');
   const dir = mkdtempSync(join(tmpdir(), 'zx-i15-'));
   const path = join(dir, 'verify.db');
   let db = openDb(path);
-  saveMemory(db, { kind: 'event', body: '启动校验前的一条', salience: 0.5 }, grant, T);
+  saveMemory(db, { kind: 'event', body: '启动校验前的一条', salience: 0.5, evidence: 'heard' }, grant, T);
   db.exec('DROP TABLE recall_exposure');
   db.prepare("UPDATE schema_meta SET v='4' WHERE k='patch'").run();
   db.close();

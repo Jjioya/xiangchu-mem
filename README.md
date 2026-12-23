@@ -8,7 +8,7 @@
 
 ## 30 秒跑通
 
-需要 **Node.js 24+**。包在 npm 上，跑 MCP 服务 `npx` 一条命令就能起；想读源码或直接跑下面的本地示例就 `git clone`，**两条路都不装任何第三方依赖**（没有 `node_modules`）。把下面 46 行存成仓库根目录的 `quickstart.mjs`，然后：
+需要 **Node.js 24+**。当前发布版本 **`0.4.0`**（含 `0.4` schema：`xiangchu-mem-v3` patch `6`，补齐 `time_precision`、`evidence`/`evidence_ref`、`supersedes`/`superseded_by` 与公开 `bench/`；`saveMemory()` 中 **`evidence` 为必填字段**，缺失或空串会抛 `EVIDENCE_KIND_REQUIRED`，且禁止 `heard -> inferred/derived` 降级覆盖；`time_precision` 枚举已支持 `'approx'`，完整枚举为 `'day','week','month','season','year','approx','unknown'`；默认可 `npm install xiangchu-mem@0.4.0`）。包在 npm 上，跑 MCP 服务 `npx` 一条命令就能起；想读源码或直接跑下面的本地示例就 `git clone`，**两条路都不装任何第三方依赖**（没有 `node_modules`）。把下面 46 行存成仓库根目录的 `quickstart.mjs`，然后：
 
 ```bash
 git clone https://github.com/Jjioya/xiangchu-mem && cd xiangchu-mem
@@ -23,20 +23,20 @@ import { createMemoryPlugin } from './src/adapter.mjs';
 
 const db = openDb(':memory:');
 const ctx = { role: 'admin', allowedNamespaces: ['personal'],
-  grantedFields: ['kind', 'tier', 'body', 'salience'] };
+  grantedFields: ['kind', 'tier', 'body', 'salience', 'evidence'] };
 const session = { ...ctx, session_id: 's1' };
 
 // 1. 三类时效：边界不衰减 / 偏好慢衰减 / 旧事自然淡出
 saveMemory(db, {
-  kind: 'boundary', tier: 'core', salience: 0.9,
+  kind: 'boundary', tier: 'core', salience: 0.9, evidence: 'heard',
   body: '别用「我陪不了你」这种话推开人',
 }, ctx);
 saveMemory(db, {
-  kind: 'preference', salience: 0.7,
+  kind: 'preference', salience: 0.7, evidence: 'heard',
   body: '她不吃香菜',
 }, ctx);
 saveMemory(db, {
-  kind: 'event', salience: 0.9,
+  kind: 'event', salience: 0.9, evidence: 'heard',
   body: '十一岁骑车摔过，膝盖留了疤',
 }, ctx, Date.now() - 30 * 86400_000);
 const mem = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
@@ -114,16 +114,19 @@ db.close();
 
 ## 3. 跑起来 & 长什么样
 
-克隆后直接运行以下三条命令（已在 Windows + Node.js `v24.16.0` 与 Debian Linux + Node.js `v24.22.2` 实测通过，macOS 等其他平台暂未单独验证，欢迎提 Issue 反馈）：
+克隆后直接运行以下命令（已在 Windows + Node.js `v24.16.0` 与 Debian Linux + Node.js `v24.22.2` 实测通过，macOS 等其他平台暂未单独验证，欢迎按下方分工提 Issue 反馈）：
 
 ```bash
-# 1. 跑全量测试套件（9 套测试，154 条断言，脚本末尾会打印总数；CI 上 Windows + Linux 各跑一遍）
+# 1. 跑全量测试套件（11/11 套、183 条断言，脚本末尾会打印总数；CI 在 Node.js 24 上跑语法校验与全量测试）
 node test/all.mjs
 
-# 2. 用合成样本建库并跑一次完整演示（原文检索 / 凭据打码 / 翻抽屉 / 三格回执）
+# 2. 跑公开基准题库（含负例题与 0.4 schema 验收题）
+node bench/run.mjs
+
+# 3. 用合成样本建库并跑一次完整演示（原文检索 / 凭据打码 / 翻抽屉 / 三格回执）
 node tools/seed.mjs && node tools/demo.mjs
 
-# 3. 跑最小对话接入示例（不依赖任何外部框架）
+# 4. 跑最小对话接入示例（不依赖任何外部框架）
 node examples/minimal-loop.mjs
 ```
 机器上没有 `git` 的话，可以直接下归档包：
@@ -150,13 +153,13 @@ const db = openDb(':memory:');
 const ctx = {
   role: 'admin',
   allowedNamespaces: ['personal'],
-  grantedFields: ['kind', 'tier', 'body', 'salience'],
+  grantedFields: ['kind', 'tier', 'body', 'salience', 'evidence'],
 };
 
 // 1. 初始化：写入少量关系锚点与历史片段（真实环境直接接已有 SQLite 文件路径）
-saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9 }, ctx);
-saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8 }, ctx);
-saveMemory(db, { kind: 'event', body: '小时候十一岁骑车摔过一次，膝盖留了疤', salience: 0.9 }, ctx, Date.now() - 30 * 86400_000);
+saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9, evidence: 'heard' }, ctx);
+saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8, evidence: 'heard' }, ctx);
+saveMemory(db, { kind: 'event', body: '小时候十一岁骑车摔过一次，膝盖留了疤', salience: 0.9, evidence: 'heard' }, ctx, Date.now() - 30 * 86400_000);
 
 const mem = createMemoryPlugin(db, { allowedNamespaces: ['personal'] });
 const userInput = '今天膝盖又有点隐隐作痛，有点困';
@@ -307,6 +310,15 @@ docker run --rm -i -v xiangchu-mem-data:/data xiangchu-mem
 - **`memory_archive_search` 仅搜对话原文**：该工具检索的是经 `onMessage` 归档的**对话原文**。如果只调用过 `memory_save` 写入提炼后的记忆而没有归档过对话原文，`memory_archive_search` 会一直返回空结果（属正常行为）。
 - **空结果是答案，不是题目**：`memory_recall`、`memory_archive_search`、`memory_diary_search` 都可能返回空列表，那只说明库里没有。接入时请在系统提示里补一句「查不到就直说没找到」，别让模型把空白当成自由发挥的余地。这三个工具的描述里已经写了同样的提醒。
 - **看不到分数**：MCP 返回体经过过滤，`weight`、`salience`、`score`、`considered_streak` 不会出现在模型面前。如果你的宿主需要这些数字做排序或观测，请直接用 `src/` 里的 JS API，不要指望从 MCP 拿。
+
+---
+
+## 问题反馈与仓库分工
+
+两仓职责分开，请按问题归属提交到对应仓库：
+
+- **记忆内核问题**：提交到本仓库 [xiangchu-mem Issues](https://github.com/Jjioya/xiangchu-mem/issues) —— 覆盖 SQLite schema 与迁移、召回 / `archive_search` / `diary_search`、凭据打码、三格回执、单写者守护进程（`src/daemon.mjs`）、MCP 服务端（`mcp/server.mjs`）及 `bench/`。
+- **宿主 / WebUI / 通道问题**：请前往 **`xiangchu-agent`** 仓库提交 —— 覆盖对话宿主调度、WebChat 前端、飞书通道、语音管线、书库与自唤醒等上层应用逻辑（`xiangchu-agent` 开源发布后在此补充直达链接）。
 
 ---
 

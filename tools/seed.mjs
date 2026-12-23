@@ -15,7 +15,7 @@ const seed = JSON.parse(readFileSync(join(ROOT, 'fixtures', 'seed.json'), 'utf8'
 const db = openDb(dbPath);
 const ctx = {
   role: 'admin',
-  grantedFields: ['kind','tier','body','salience','emotion_tags','privacy','weight','no_decay'],
+  grantedFields: ['kind','tier','body','salience','emotion_tags','privacy','weight','no_decay','evidence'],
   secondConfirmed: true,
 };
 
@@ -36,7 +36,7 @@ for (const m of seed.memories) {
     owner_id: seed.owner_id, namespace: 'personal', persona: seed.persona,
     kind: m.kind, body: m.body, salience: m.salience ?? 0.5,
     emotion_tags: m.emotion_tags ?? null, due_at: m.due_at ?? null,
-    event_at: m.due_at ?? null,
+    event_at: m.due_at ?? null, evidence: m.evidence ?? 'heard',
   }, ctx);
   memInserted++;
 }

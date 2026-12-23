@@ -1,6 +1,6 @@
 {
   "name": "xiangchu-mem",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "license": "AGPL-3.0",
   "type": "module",
   "description": "面向单人长期相处的本地 AI 记忆内核（Node 内置 SQLite，零第三方依赖）",
@@ -39,6 +39,7 @@
     "mcp",
     "examples",
     "tools",
+    "fixtures/seed.json",
     "docs",
     "README.md",
     "LICENSE"

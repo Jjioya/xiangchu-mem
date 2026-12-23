@@ -55,7 +55,7 @@ const COLUMN_PATCHES = {
     persona: 'TEXT NOT NULL DEFAULT ""',
   },
   mem: {
-    time_precision: "TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','unknown'))",
+    time_precision: "TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','approx','unknown'))",
     evidence: "TEXT NOT NULL DEFAULT 'heard' CHECK (evidence IN ('heard','inferred','derived'))",
     evidence_ref: 'INTEGER',
     supersedes: 'INTEGER REFERENCES mem(id) ON DELETE SET NULL',
@@ -108,9 +108,9 @@ export function openDb(path, opts = {}) {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('BEGIN IMMEDIATE');
   try {
+    ensureColumns(db);
     db.exec(readFileSync(join(HERE, 'schema.sql'), 'utf8'));
     if (!prev.version) initMeta(db);
-    ensureColumns(db);
     if (needMigrate) doMigrate(db, prev);
     db.exec('COMMIT');
   } catch (e) {
@@ -268,6 +268,7 @@ function doMigrate(db, prev) {
     db.exec('INSERT INTO auth_grant_field_new (grant_id, field) SELECT grant_id, field FROM auth_grant_field');
     db.exec('DROP TABLE auth_grant_field');
     db.exec('ALTER TABLE auth_grant_field_new RENAME TO auth_grant_field');
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS mem_one_successor ON mem(supersedes) WHERE supersedes IS NOT NULL');
     const fkErrors = db.prepare('PRAGMA foreign_key_check').all();
     if (fkErrors.length) {
       throw new MemError('FOREIGN_KEY_CHECK_FAILED', JSON.stringify(fkErrors));

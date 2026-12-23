@@ -10,13 +10,14 @@ const KINDS = ['profile', 'preference', 'event', 'promise', 'boundary', 'open_lo
 const OUTCOMES = ['spoken', 'considered', 'dismissed'];
 const BUDGETS = ['chat', 'deep'];
 const TIERS = ['core', 'archive'];
+const EVIDENCES = ['heard', 'inferred', 'derived'];
 const SOCK_PATH = process.env.XIANGCHU_MEMD_SOCKET || '/var/lib/xiangchu-mem/memd.sock';
 const TOKEN_FILE = process.env.XIANGCHU_MEMD_TOKEN_FILE || join(dirname(SOCK_PATH), 'memd.token');
 const ALLOW_WRITE = process.env.XIANGCHU_MCP_ALLOW_WRITE === '1';
 const CTX = {
   role: 'admin',
   allowedNamespaces: ['personal'],
-  grantedFields: ['kind', 'tier', 'body', 'salience'],
+  grantedFields: ['kind', 'tier', 'body', 'salience', 'evidence'],
   session_id: 'mcp',
 };
 
@@ -81,9 +82,10 @@ if (ALLOW_WRITE) {
     inputSchema: schema({
       kind: { type: 'string', enum: KINDS },
       body: { type: 'string', minLength: 1 },
+      evidence: { type: 'string', enum: EVIDENCES },
       salience: { type: 'number', minimum: 0, maximum: 1 },
       tier: { type: 'string', enum: TIERS },
-    }, ['kind', 'body']),
+    }, ['kind', 'body', 'evidence']),
   });
 }
 
@@ -109,6 +111,14 @@ const ERROR_MESSAGES = {
   NO_VALID_IDS: 'includedIds 中没有与该 exposure_id 匹配的有效记忆 ID',
   DIARY_NOT_CONFIGURED: '未配置日记目录，无法检索日记',
   SUPPRESSED_DELETED: '该记录已彻底删除，禁止重新写入',
+  EVIDENCE_KIND_REQUIRED: '缺少必填的证据类型 evidence（heard / derived / inferred）',
+  INFERRED_CANNOT_OVERRIDE_HEARD: '推断记忆（inferred）不能覆盖原话记忆（heard）',
+  SUPERSEDES_TARGET_MISSING: '覆盖目标记忆不存在',
+  SUPERSEDES_SCOPE_MISMATCH: '不能跨作用域（owner/namespace/persona）覆盖记忆',
+  SUPERSEDES_ALREADY_SUPERSEDED: '目标记忆已被更新的记忆覆盖，不能重复分叉覆盖',
+  SUPERSEDES_CYCLE: '检测到覆盖链成环，拒绝写入',
+  SUPERSEDES_CHAIN_TOO_DEEP: '覆盖链深度超过上限（1000），拒绝写入',
+  SUPERSEDES_EVIDENCE_DOWNGRADE: '低可信度证据不能覆盖高可信度证据（如 derived 不能覆盖 heard）',
 };
 
 function formatDaemonError(err) {
@@ -182,6 +192,9 @@ function validateArgs(tool, raw) {
   }
   if (args.tier !== undefined && !TIERS.includes(args.tier)) {
     throw rpcError(-32602, `参数 tier 只能是 ${TIERS.join(' / ')}`);
+  }
+  if (args.evidence !== undefined && !EVIDENCES.includes(args.evidence)) {
+    throw rpcError(-32602, `参数 evidence 只能是 ${EVIDENCES.join(' / ')}`);
   }
   const out = { ...args };
   if (tool.name === 'memory_recall' && out.budget === 'deep') out.budget = 'serious';

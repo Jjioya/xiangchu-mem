@@ -12,14 +12,14 @@ function ok(id, name, cond, extra) {
   if (cond) { pass++; console.log(`  ✓ ${id} ${name}`); }
   else { fails.push(`${id} ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`); fails.length; console.log(`  ✗ ${id} ${name}`, extra ?? ''); }
 }
-const ctx = { role: 'admin', allowedNamespaces: ['personal', 'chat'], channel: 'web', grantedFields: ['kind','body','tier','salience','emotion_tags'] };
+const ctx = { role: 'admin', allowedNamespaces: ['personal', 'chat'], channel: 'web', grantedFields: ['kind','body','tier','salience','emotion_tags','evidence'] };
 function throws(fn) { try { fn(); return null; } catch (e) { return e; } }
 
 function seedMems(db) {
-  saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9 }, ctx, 1_700_000_000_000);
-  saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8 }, ctx, 1_700_000_000_000);
-  saveMemory(db, { kind: 'event', body: '十一岁骑车摔了，膝盖上有块疤', salience: 0.9 }, ctx, 1_700_000_000_000);
-  saveMemory(db, { kind: 'event', body: '那天他说牙疼', salience: 0.6 }, ctx, 1_700_000_000_000);
+  saveMemory(db, { kind: 'boundary', tier: 'core', body: '不许用「我陪不了你过日子」这类话把人推开', salience: 0.9, evidence: 'heard' }, ctx, 1_700_000_000_000);
+  saveMemory(db, { kind: 'profile', tier: 'core', body: '她习惯把难过说成「有点困」', salience: 0.8, evidence: 'heard' }, ctx, 1_700_000_000_000);
+  saveMemory(db, { kind: 'event', body: '十一岁骑车摔了，膝盖上有块疤', salience: 0.9, evidence: 'heard' }, ctx, 1_700_000_000_000);
+  saveMemory(db, { kind: 'event', body: '那天他说牙疼', salience: 0.6, evidence: 'heard' }, ctx, 1_700_000_000_000);
 }
 
 // ---------------- X01：off 模式零读写 ----------------

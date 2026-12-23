@@ -1,4 +1,4 @@
--- xiangchu-mem PoC schema · v3.4 (patch 5) · 仅本地合成数据
+-- xiangchu-mem PoC schema · v3.4 (patch 6) · 仅本地合成数据
 -- 注意：PRAGMA 由 db.mjs 在事务外设置，这里只放 DDL（事务内不能改 journal_mode）
 
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS mem (
   event_at           INTEGER,
   status             TEXT NOT NULL DEFAULT 'active'
                      CHECK (status IN ('active','archived','tombstone')),
-  time_precision     TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','unknown')),
+  time_precision     TEXT NOT NULL DEFAULT 'unknown' CHECK (time_precision IN ('day','week','month','season','year','approx','unknown')),
   evidence           TEXT NOT NULL DEFAULT 'heard' CHECK (evidence IN ('heard','inferred','derived')),
   evidence_ref       INTEGER,
   supersedes         INTEGER REFERENCES mem(id) ON DELETE SET NULL,
@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS mem (
 
 CREATE INDEX IF NOT EXISTS mem_kind   ON mem(kind, status);
 CREATE INDEX IF NOT EXISTS mem_ns     ON mem(namespace, persona, status);
+CREATE UNIQUE INDEX IF NOT EXISTS mem_one_successor ON mem(supersedes) WHERE supersedes IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS raw_message (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,

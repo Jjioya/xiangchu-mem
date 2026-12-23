@@ -57,9 +57,9 @@ console.log('[M] MCP 展示层');
   const tokenFile = join(dir, 'memd.token');
 
   const db = openDb(dbPath);
-  const ctx = { role: 'admin', grantedFields: ['kind', 'tier', 'body', 'salience', 'emotion_tags', 'privacy'], secondConfirmed: true };
+  const ctx = { role: 'admin', grantedFields: ['kind', 'tier', 'body', 'salience', 'emotion_tags', 'privacy', 'evidence'], secondConfirmed: true };
   for (const body of ['他提过膝盖上那块疤', '答应他下周把照片整理好']) {
-    saveMemory(db, { owner_id: 'owner', namespace: 'personal', persona: 'default', kind: 'event', body, salience: 0.7 }, ctx);
+    saveMemory(db, { owner_id: 'owner', namespace: 'personal', persona: 'default', kind: 'event', body, salience: 0.7, evidence: 'heard' }, ctx);
   }
   db.close();
 

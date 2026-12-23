@@ -14,7 +14,7 @@ function ok(id, name, cond, extra) {
   else { fails.push(`${id} ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`); console.log(`  ✗ ${id} ${name}`, extra ?? ''); }
 }
 function throws(fn) { try { fn(); return null; } catch (e) { return e; } }
-const ALL_FIELDS = ['kind','tier','weight','weight_source','no_decay','emotion_tags','salience','no_flashback','privacy','body','namespace'];
+const ALL_FIELDS = ['kind','tier','weight','weight_source','no_decay','emotion_tags','salience','no_flashback','privacy','body','namespace','evidence'];
 const ctx = { role: 'admin', grantedFields: ALL_FIELDS, secondConfirmed: true };
 
 function count(db, sql, ...a) { return db.prepare(sql).get(...a).n; }
@@ -94,7 +94,7 @@ console.log('\n[2] 归档检索');
 console.log('\n[3] 索引派生链');
 {
   const db = openDb(':memory:');
-  const m = saveMemory(db, { kind: 'event', body: '嘴唇干 和 牙疼 都很难受', salience: 0.6 }, ctx);
+  const m = saveMemory(db, { kind: 'event', body: '嘴唇干 和 牙疼 都很难受', salience: 0.6, evidence: 'heard' }, ctx);
   const good = verifyDerived(db);
   ok('V15a', '正常写入后三层校验全绿', good.ok, good);
 
@@ -128,8 +128,8 @@ console.log('\n[4] 闪回');
 {
   const db = openDb(':memory:');
   const T0 = 1_700_000_000_000;
-  const a = saveMemory(db, { kind: 'event', body: '十一岁骑车摔了', salience: 0.9 }, ctx, T0 - 200 * 86400_000);
-  saveMemory(db, { kind: 'event', body: '他爸带他去钓鱼', salience: 0.8 }, ctx, T0 - 300 * 86400_000);
+  const a = saveMemory(db, { kind: 'event', body: '十一岁骑车摔了', salience: 0.9, evidence: 'heard' }, ctx, T0 - 200 * 86400_000);
+  saveMemory(db, { kind: 'event', body: '他爸带他去钓鱼', salience: 0.8, evidence: 'heard' }, ctx, T0 - 300 * 86400_000);
 
   const d = drawerOpen(db, { sort: 'random', limit: 2 }, T0);
   ok('V04a', '抽屉每条都带 exposure_id', d.items.length > 0 && d.items.every((i) => typeof i.exposure_id === 'string'), d.items.length);
@@ -150,7 +150,7 @@ console.log('\n[4] 闪回');
   const dbCap = openDb(':memory:');
   setConfig(dbCap, 'flashback.wake_enabled', true, ctx);
   setConfig(dbCap, 'flashback.daily_cap', 1, ctx);
-  saveMemory(dbCap, { kind: 'event', body: '第一次说心里话', salience: 0.9 }, ctx, T0 - 200 * 86400_000);
+  saveMemory(dbCap, { kind: 'event', body: '第一次说心里话', salience: 0.9, evidence: 'heard' }, ctx, T0 - 200 * 86400_000);
   const w1 = wakeDraw(dbCap, {}, T0);
   const w2 = wakeDraw(dbCap, {}, T0 + 60_000);
   ok('V06a', '当天已有未消费的候选时不再发放（去重）', w1.items.length === 1 && w2.items.length === 0, { w1: w1.items.length, w2: w2.items.length });
@@ -160,7 +160,7 @@ console.log('\n[4] 闪回');
 
   // V07：salience 钳制
   const dbSal = openDb(':memory:');
-  const s = saveMemory(dbSal, { kind: 'event', body: '一直想着但没说的一句', salience: 0.02 }, ctx, T0 - 100 * 86400_000);
+  const s = saveMemory(dbSal, { kind: 'event', body: '一直想着但没说的一句', salience: 0.02, evidence: 'heard' }, ctx, T0 - 100 * 86400_000);
   let threw = null;
   for (let i = 0; i < 3; i++) {
     const dd = drawerOpen(dbSal, { limit: 1 }, T0 + i * 1000);
@@ -172,7 +172,7 @@ console.log('\n[4] 闪回');
 
   // V08：只读
   const dbRo = openDb(':memory:');
-  saveMemory(dbRo, { kind: 'event', body: '只读测试条目', salience: 0.9 }, ctx, T0 - 200 * 86400_000);
+  saveMemory(dbRo, { kind: 'event', body: '只读测试条目', salience: 0.9, evidence: 'heard' }, ctx, T0 - 200 * 86400_000);
   const dd = drawerOpen(dbRo, { limit: 1 }, T0);
   dbRo.prepare("UPDATE policy SET mode='read_only' WHERE id=1").run();
   const roFlash = throws(() => drawerFlash(dbRo, { exposure_id: dd.items[0].exposure_id, outcome: 'spoken' }, T0));
@@ -201,18 +201,18 @@ console.log('\n[5] 配置');
 console.log('\n[6] 授权与权重');
 {
   const db = openDb(':memory:');
-  const e1 = throws(() => saveMemory(db, { kind: 'boundary', body: '不许说那句' }, { grantedFields: [], role: 'chat' }));
+  const e1 = throws(() => saveMemory(db, { kind: 'boundary', body: '不许说那句', evidence: 'heard' }, { grantedFields: [], role: 'chat' }));
   ok('V18a', '未授权 kind 字段 → 整笔拒绝并列出缺项', e1?.code === 'MISSING_FIELD_GRANTS' && e1.detail.includes('kind'), e1?.detail);
-  const e2 = throws(() => saveMemory(db, { kind: 'event', body: 'x', emotion_tags: [''] }, ctx));
+  const e2 = throws(() => saveMemory(db, { kind: 'event', body: 'x', emotion_tags: [''], evidence: 'heard' }, ctx));
   ok('V18b', 'emotion_tags=[""] 被拒', e2?.code === 'BAD_EMOTION_TAGS', e2?.code);
-  const e3 = throws(() => saveMemory(db, { kind: 'event', body: 'x', emotion_tags: ['安心', '安心'] }, ctx));
+  const e3 = throws(() => saveMemory(db, { kind: 'event', body: 'x', emotion_tags: ['安心', '安心'], evidence: 'heard' }, ctx));
   ok('V18c', 'emotion_tags 重复被拒', e3?.code === 'BAD_EMOTION_TAGS');
 
-  const auto = saveMemory(db, { kind: 'promise', body: '答应过要一起看海', weight: 3.0 }, ctx);
+  const auto = saveMemory(db, { kind: 'promise', body: '答应过要一起看海', weight: 3.0, evidence: 'heard' }, ctx);
   ok('V19a', '调用方传 weight=3.0 被忽略，服务端给 2.0/auto', auto.weight === 2.0 && auto.weight_source === 'auto', auto);
-  const tagged = saveMemory(db, { kind: 'event', body: '你说想我的时候', emotion_tags: ['想他'] }, ctx);
+  const tagged = saveMemory(db, { kind: 'event', body: '你说想我的时候', emotion_tags: ['想他'], evidence: 'heard' }, ctx);
   ok('V19b', '带情绪标签自动 2.0', tagged.weight === 2.0 && tagged.weight_source === 'auto', tagged);
-  const plain = saveMemory(db, { kind: 'event', body: '普通的一件小事' }, ctx);
+  const plain = saveMemory(db, { kind: 'event', body: '普通的一件小事', evidence: 'heard' }, ctx);
   ok('V19c', '普通事件 1.0/default', plain.weight === 1.0 && plain.weight_source === 'default', plain);
   const manual = setWeightManual(db, plain.id, { weight: 3.0, no_decay: 1 }, ctx);
   ok('V19d', 'manual 接口可设 3.0 与 no_decay', manual.weight === 3.0 && manual.no_decay === 1 && manual.weight_source === 'manual', manual);
@@ -226,7 +226,7 @@ console.log('\n[7] 删除闭环');
   const T = 1_700_000_000_000;
   const r1 = ingestRaw(db, { source_instance_id: 'web', source_message_id: 'd1', session_id: 's', ts: T, role: 'user', body: '那天说的是牙疼的事' });
   const r2 = ingestRaw(db, { source_instance_id: 'web', source_message_id: 'd2', session_id: 's', ts: T + 1, role: 'user', body: '后来又说了一次牙疼' });
-  const mem = saveMemory(db, { kind: 'event', body: '他那天牙疼' }, ctx);
+  const mem = saveMemory(db, { kind: 'event', body: '他那天牙疼', evidence: 'heard' }, ctx);
   db.prepare('INSERT INTO mem_source (mem_id, raw_message_id, created_at) VALUES (?,?,?)').run(mem.id, r1.id, T);
   db.prepare('INSERT INTO mem_source (mem_id, raw_message_id, created_at) VALUES (?,?,?)').run(mem.id, r2.id, T);
 
@@ -237,7 +237,7 @@ console.log('\n[7] 删除闭环');
     gone === 0 && still.rows.length >= 1 && fm.receipt.includes('原始对话仍保留'), { gone, hits: still.rows.length, receipt: fm.receipt });
 
   // V24：多来源 mem，删一个来源 → source_partial=1 且 mem 保留
-  const mem2 = saveMemory(db, { kind: 'event', body: '牙疼这件事有两个来源' }, ctx);
+  const mem2 = saveMemory(db, { kind: 'event', body: '牙疼这件事有两个来源', evidence: 'heard' }, ctx);
   db.prepare('INSERT INTO mem_source (mem_id, raw_message_id, created_at) VALUES (?,?,?)').run(mem2.id, r1.id, T);
   db.prepare('INSERT INTO mem_source (mem_id, raw_message_id, created_at) VALUES (?,?,?)').run(mem2.id, r2.id, T);
   forgetEverywhere(db, { messageIds: [r1.id], namespace: 'personal' }, ctx, T + 1_000_000);

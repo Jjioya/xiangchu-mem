@@ -36,9 +36,9 @@ function runCase(c) {
     const refIds = new Map();
     for (const entry of c.db ?? []) {
       if (typeof entry === 'string') {
-        saveMemory(db, { kind: 'event', body: entry, salience: 0.5 }, CTX);
+        saveMemory(db, { kind: 'event', body: entry, salience: 0.5, evidence: 'heard' }, CTX);
       } else {
-        const draft = { kind: 'event', salience: 0.5, ...entry };
+        const draft = { kind: 'event', salience: 0.5, evidence: 'heard', ...entry };
         delete draft.ref;
         if (draft.supersedes_ref) {
           draft.supersedes = refIds.get(draft.supersedes_ref);

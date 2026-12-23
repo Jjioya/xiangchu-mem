@@ -120,7 +120,8 @@ export function saveMemory(db, draft, ctx = {}, now = Date.now()) {
   const ts = now;
   const timePrecision = draft.time_precision ?? 'unknown';
   const eventAt = timePrecision === 'unknown' ? null : (draft.event_at ?? ts);
-  const evidence = draft.evidence ?? 'heard';
+  const evidence = typeof draft.evidence === 'string' ? draft.evidence.trim() : '';
+  if (!evidence) throw new MemError('EVIDENCE_KIND_REQUIRED', 'evidence 必填（heard / derived / inferred）');
   const evidenceRef = evidence === 'heard' ? (draft.evidence_ref ?? null) : null;
   const supersedesId = draft.supersedes ?? null;
 
@@ -152,8 +153,27 @@ export function saveMemory(db, draft, ctx = {}, now = Date.now()) {
         throw new MemError('SUPERSEDES_SCOPE_MISMATCH');
       }
       if (old.superseded_by !== null) throw new MemError('SUPERSEDES_ALREADY_SUPERSEDED', String(supersedesId));
-      if (evidence === 'inferred' && old.evidence === 'heard') {
-        throw new MemError('INFERRED_CANNOT_OVERRIDE_HEARD');
+      const oldRank = EVIDENCE_RANK[old.evidence];
+      const newRank = EVIDENCE_RANK[evidence];
+      if (oldRank !== undefined && newRank !== undefined && newRank > oldRank) {
+        if (old.evidence === 'heard' && evidence === 'inferred') {
+          throw new MemError('INFERRED_CANNOT_OVERRIDE_HEARD');
+        }
+        throw new MemError('SUPERSEDES_EVIDENCE_DOWNGRADE', `${old.evidence} -> ${evidence}`);
+      }
+      const visited = new Set();
+      let curId = old.id;
+      let depth = 0;
+      const getParent = db.prepare('SELECT supersedes FROM mem WHERE id = ?');
+      while (curId !== null) {
+        if (visited.has(curId)) throw new MemError('SUPERSEDES_CYCLE', String(curId));
+        visited.add(curId);
+        depth += 1;
+        if (depth >= MAX_SUPERSEDES_CHAIN_DEPTH) {
+          throw new MemError('SUPERSEDES_CHAIN_TOO_DEEP', `depth >= ${MAX_SUPERSEDES_CHAIN_DEPTH}`);
+        }
+        const row = getParent.get(curId);
+        curId = row?.supersedes ?? null;
       }
       const info = insertStmt();
       newId = Number(info.lastInsertRowid);
@@ -473,6 +493,7 @@ const PARTIAL_SCAN_LIMIT = 200;
 const EVIDENCE_TIE_EPSILON = 0.01;
 const EVIDENCE_RANK = Object.freeze({ heard: 0, derived: 1, inferred: 2 });
 const MAX_SUPERSEDE_HOPS = 5;
+const MAX_SUPERSEDES_CHAIN_DEPTH = 1000;
 
 function compareRecallRows(a, b) {
   const diff = b.score - a.score;

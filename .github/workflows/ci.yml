@@ -3,22 +3,25 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
 jobs:
-  test:
-    name: test (${{ matrix.os }}, node ${{ matrix.node }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        node: [24]
+  check:
+    name: check (node 24)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-      # 零依赖，不用 install；npm test 就是 node test/all.mjs
-      - run: npm test
+          node-version: 24
+      - name: Syntax check (.mjs)
+        run: |
+          set -euo pipefail
+          find src mcp test bench tools examples -name '*.mjs' -print0 | while IFS= read -r -d '' f; do
+            node --check "$f"
+          done
+      # 零第三方依赖，无需 npm install；npm test 即 node test/all.mjs
+      - name: Run tests
+        run: npm test

@@ -9,14 +9,14 @@ function ok(id, name, cond, extra) {
   else { fails.push(`${id} ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`); console.log(`  ✗ ${id} ${name}`, extra ?? ''); }
 }
 
-const CTX = { role: 'admin', grantedFields: ['kind', 'body', 'salience', 'privacy'], secondConfirmed: true };
+const CTX = { role: 'admin', grantedFields: ['kind', 'body', 'salience', 'privacy', 'evidence'], secondConfirmed: true };
 const T = 1_700_000_000_000;
 
 function seed(rows) {
   const db = openDb(':memory:');
   for (const r of rows) {
     const m = typeof r === 'string' ? { body: r } : r;
-    saveMemory(db, { kind: 'event', salience: 0.5, ...m }, CTX);
+    saveMemory(db, { kind: 'event', salience: 0.5, evidence: 'heard', ...m }, CTX);
   }
   return db;
 }
@@ -65,9 +65,9 @@ console.log('[F] OR 兜底');
 
   // 兜底那条路的作用域过滤是在 JS 里做的，得钉住：别的 namespace 的同款记录不能漏出来
   const d4 = openDb(':memory:');
-  const mine = saveMemory(d4, { kind: 'event', body: '阳台的薄荷该分盆了', salience: 0.5 },
+  const mine = saveMemory(d4, { kind: 'event', body: '阳台的薄荷该分盆了', salience: 0.5, evidence: 'heard' },
     { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' } }).id;
-  saveMemory(d4, { kind: 'event', body: '阳台的薄荷该分盆了，chat 那边也记过', salience: 0.99 },
+  saveMemory(d4, { kind: 'event', body: '阳台的薄荷该分盆了，chat 那边也记过', salience: 0.99, evidence: 'heard' },
     { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'chat', persona: 'xiangchu-mem' } });
   const scoped = recallCandidates(d4, { q: '薄荷分盆', namespace: 'personal' }, T).items;
   ok('F06', '兜底也只在本作用域里捞，别的 namespace 再高分也不出来',
@@ -79,11 +79,11 @@ console.log('[F] OR 兜底');
   const d5 = openDb(':memory:');
   const chat = { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'chat', persona: 'xiangchu-mem' } };
   for (let i = 0; i < 300; i++) {
-    saveMemory(d5, { kind: 'event', body: `薄荷的事记了第${i}条`, salience: 0.9 }, chat);
+    saveMemory(d5, { kind: 'event', body: `薄荷的事记了第${i}条`, salience: 0.9, evidence: 'heard' }, chat);
   }
-  const kept = [saveMemory(d5, { kind: 'event', body: '阳台的薄荷该分盆了', salience: 0.4 },
+  const kept = [saveMemory(d5, { kind: 'event', body: '阳台的薄荷该分盆了', salience: 0.4, evidence: 'heard' },
     { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' } }).id,
-  saveMemory(d5, { kind: 'event', body: '薄荷该换个大点的盆', salience: 0.3 },
+  saveMemory(d5, { kind: 'event', body: '薄荷该换个大点的盆', salience: 0.3, evidence: 'heard' },
     { ...CTX, serverScope: { owner_id: 'owner-1', namespace: 'personal', persona: 'xiangchu-mem' } }).id];
   const crowded = recallCandidates(d5, { q: '薄荷', namespace: 'personal' }, T).items;
   ok('F07', '别的 scope 挤满索引时，本 scope 的照样在前面就筛出来',

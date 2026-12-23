@@ -292,7 +292,7 @@ console.log('\n[D] 敏感词表');
   const changeLog = readFileSync(`${termFile}.changes.log`, 'utf8').trim().split('\n');
 
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '一条普通记忆' }, { role: 'admin', grantedFields: ['kind','body'] }, T);
+  saveMemory(db, { kind: 'event', body: '一条普通记忆', evidence: 'heard' }, { role: 'admin', grantedFields: ['kind','body','evidence'] }, T);
   const dbDump = JSON.stringify(db.prepare('SELECT * FROM mem').all());
   db.close();
 
@@ -330,7 +330,7 @@ console.log('\n[D] 权限与零落库');
 {
   const dir = makeDiary();
   const db = openDb(':memory:');
-  saveMemory(db, { kind: 'event', body: '扫描前的记忆' }, { role: 'admin', grantedFields: ['kind','body'] }, T);
+  saveMemory(db, { kind: 'event', body: '扫描前的记忆', evidence: 'heard' }, { role: 'admin', grantedFields: ['kind','body','evidence'] }, T);
   const h0 = createHash('sha256').update(JSON.stringify(db.prepare('SELECT * FROM mem').all())).digest('hex');
   const plugin = createMemoryPlugin(db, { allowedNamespaces: ['personal'], diaryDir: dir });
 

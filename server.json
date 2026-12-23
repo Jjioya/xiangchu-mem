@@ -7,12 +7,12 @@
     "source": "github",
     "id": "1483077953"
   },
-  "version": "0.2.1",
+  "version": "0.4.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "xiangchu-mem",
-      "version": "0.2.1",
+      "version": "0.4.0",
       "transport": {
         "type": "stdio"
       },
