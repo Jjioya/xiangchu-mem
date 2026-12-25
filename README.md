@@ -1,5 +1,7 @@
 # xiangchu-mem
 
+[![Jjioya/xiangchu-mem MCP server](https://glama.ai/mcp/servers/Jjioya/xiangchu-mem/badges/score.svg)](https://glama.ai/mcp/servers/Jjioya/xiangchu-mem)
+
 <a href="https://glama.ai/mcp/servers/Jjioya/xiangchu-mem"><img src="https://glama.ai/mcp/servers/Jjioya/xiangchu-mem/badge" alt="xiangchu-mem on Glama" width="380"></a>
 
 面向单人长期相处的本地 AI 记忆内核。**这是单人用的，不是多用户知识库。**
@@ -313,12 +315,19 @@ docker run --rm -i -v xiangchu-mem-data:/data xiangchu-mem
 
 ---
 
+## 配套宿主
+
+[xiangchu-agent](https://github.com/Jjioya/xiangchu-agent)：基于 Node.js 24 的本地对话宿主，内置 `xiangchu-mem@0.4.0`（默认只读召回与查档）。
+克隆后执行 `npm install && npm start` 即可在 `http://127.0.0.1:18090` 启动 WebChat（不填模型 Key 也能打开，模型与外部通道按需选配）。
+
+---
+
 ## 问题反馈与仓库分工
 
 两仓职责分开，请按问题归属提交到对应仓库：
 
 - **记忆内核问题**：提交到本仓库 [xiangchu-mem Issues](https://github.com/Jjioya/xiangchu-mem/issues) —— 覆盖 SQLite schema 与迁移、召回 / `archive_search` / `diary_search`、凭据打码、三格回执、单写者守护进程（`src/daemon.mjs`）、MCP 服务端（`mcp/server.mjs`）及 `bench/`。
-- **宿主 / WebUI / 通道问题**：请前往 **`xiangchu-agent`** 仓库提交 —— 覆盖对话宿主调度、WebChat 前端、飞书通道、语音管线、书库与自唤醒等上层应用逻辑（`xiangchu-agent` 开源发布后在此补充直达链接）。
+- **宿主 / WebUI / 通道问题**：请前往 [xiangchu-agent Issues](https://github.com/Jjioya/xiangchu-agent/issues) 提交 —— 覆盖对话宿主调度、WebChat 前端、飞书通道、语音管线、书库与自唤醒等上层应用逻辑。
 
 ---
 
